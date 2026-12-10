@@ -4,6 +4,8 @@ package com.asd.coworker.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
+import com.asd.coworker.settings.ToolAccess
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +118,24 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                 }
             }
             item { PhoneAccessCard() }
+            item {
+                Text("Tool access", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                Text(
+                    "What agents may do, app-wide. Ask first shows you an Allow/Deny prompt each time; Off hides the tool. " +
+                        "Individual agents can override these. Scheduled runs can't ask, so Ask first means no there.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(vm.toolSpecs, key = { "t_" + it.name }) { spec ->
+                ToolAccessRow(
+                    name = spec.name,
+                    description = spec.description,
+                    current = state.toolAccess[spec.name] ?: ToolAccess.default(spec.name),
+                    options = ToolAccess.entries.map { it to it.label },
+                    onChange = { vm.setToolAccess(spec.name, it!!) },
+                )
+            }
             item {
                 Text("Providers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                 Text(
@@ -232,6 +252,10 @@ private fun PhoneAccessCard() {
     fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     var calendar by remember { mutableStateOf(granted()) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendar = granted() }
+    val photoPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+    fun photosGranted() = ContextCompat.checkSelfPermission(context, photoPermission) == PackageManager.PERMISSION_GRANTED
+    var photos by remember { mutableStateOf(photosGranted()) }
+    val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { photos = photosGranted() }
 
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,6 +270,14 @@ private fun PhoneAccessCard() {
                 Text("Calendar", modifier = Modifier.weight(1f))
                 if (calendar) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
                 else OutlinedButton(onClick = { launcher.launch(Manifest.permission.READ_CALENDAR) }) { Text("Allow") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Photos")
+                    Text("Lets the agent look at your recent photos when you ask", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (photos) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
+                else OutlinedButton(onClick = { photoLauncher.launch(photoPermission) }) { Text("Allow") }
             }
         }
     }
@@ -310,6 +342,41 @@ private fun ProviderCard(saved: ProviderSettings, onSave: (ProviderSettings) -> 
                     onClick = { onSave(ProviderSettings(kind, url, key)) },
                     enabled = url.isNotBlank() && (url != saved.baseUrl || key != saved.apiKey),
                 ) { Text("Save") }
+            }
+        }
+    }
+}
+
+/** One tool with a dropdown of access levels. [options] pairs a value (null = inherit) with its label. */
+@Composable
+fun ToolAccessRow(
+    name: String,
+    description: String,
+    current: ToolAccess?,
+    options: List<Pair<ToolAccess?, String>>,
+    onChange: (ToolAccess?) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(name.replace('_', ' '), style = MaterialTheme.typography.bodyMedium)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        Box {
+            OutlinedButton(onClick = { open = true }) {
+                Text(options.firstOrNull { it.first == current }?.second ?: "Default")
+                Icon(Icons.Filled.ArrowDropDown, null)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (value, label) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = { onChange(value); open = false })
+                }
             }
         }
     }

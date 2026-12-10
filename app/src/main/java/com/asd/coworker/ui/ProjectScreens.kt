@@ -3,6 +3,33 @@
 package com.asd.coworker.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import android.graphics.Bitmap
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.asd.coworker.ai.attachmentList
+import com.asd.coworker.data.AgentProfile
+import com.asd.coworker.data.Media
+import com.asd.coworker.data.Project
+import com.asd.coworker.data.Skill
+import com.asd.coworker.data.decodeIds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +60,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Refresh
@@ -91,9 +119,12 @@ fun ProjectsScreen(
     onSettings: () -> Unit,
     onSchedules: () -> Unit,
     onWorkflows: () -> Unit,
+    onAgents: () -> Unit,
     vm: ProjectsViewModel = viewModel(),
 ) {
     val projects by vm.projects.collectAsState(initial = emptyList())
+    val agents by vm.agents.collectAsState(initial = emptyList())
+    val skills by vm.skills.collectAsState(initial = emptyList())
     var showNew by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -101,6 +132,7 @@ fun ProjectsScreen(
             TopAppBar(
                 title = { Text("A.S.D Coworker") },
                 actions = {
+                    IconButton(onClick = onAgents) { Icon(Icons.Outlined.SmartToy, "Agents & skills") }
                     IconButton(onClick = onWorkflows) { Icon(Icons.Outlined.AccountTree, "Workflows") }
                     IconButton(onClick = onSchedules) { Icon(Icons.Outlined.Schedule, "Scheduled tasks") }
                     IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
@@ -153,11 +185,12 @@ fun ProjectsScreen(
     if (showNew) {
         ProjectDialog(
             title = "New project",
-            initialName = "",
-            initialInstructions = "",
+            initial = null,
+            agents = agents,
+            skills = skills,
             onDismiss = { showNew = false },
-            onSave = { name, instructions ->
-                vm.create(name, instructions)
+            onSave = { name, instructions, agentId, skillIds ->
+                vm.create(name, instructions, agentId, skillIds)
                 showNew = false
             },
         )
@@ -167,18 +200,22 @@ fun ProjectsScreen(
 @Composable
 fun ProjectDialog(
     title: String,
-    initialName: String,
-    initialInstructions: String,
+    initial: Project?,
+    agents: List<AgentProfile>,
+    skills: List<Skill>,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, Long?, List<Long>) -> Unit,
 ) {
-    var name by remember { mutableStateOf(initialName) }
-    var instructions by remember { mutableStateOf(initialInstructions) }
+    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
+    var instructions by remember { mutableStateOf(initial?.instructions.orEmpty()) }
+    var agentId by remember { mutableStateOf(initial?.agentId) }
+    val skillIds = remember { mutableStateListOf<Long>().apply { addAll(decodeIds(initial?.skillIds)) } }
+    var agentMenu by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     instructions, { instructions = it },
@@ -186,9 +223,37 @@ fun ProjectDialog(
                     placeholder = { Text("e.g. I'm a BC solution architect. Keep notes in notes/.") },
                     minLines = 3, maxLines = 8, modifier = Modifier.fillMaxWidth(),
                 )
+                Text("Agent", style = MaterialTheme.typography.labelLarge)
+                Box {
+                    OutlinedButton(onClick = { agentMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text(agents.firstOrNull { it.id == agentId }?.name ?: "Default assistant", modifier = Modifier.weight(1f))
+                    }
+                    DropdownMenu(expanded = agentMenu, onDismissRequest = { agentMenu = false }) {
+                        DropdownMenuItem(text = { Text("Default assistant") }, onClick = { agentId = null; agentMenu = false })
+                        agents.forEach { a ->
+                            DropdownMenuItem(text = { Text(a.name) }, onClick = { agentId = a.id; agentMenu = false })
+                        }
+                    }
+                }
+                if (skills.isNotEmpty()) {
+                    Text("Skills", style = MaterialTheme.typography.labelLarge)
+                    skills.forEach { sk ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = sk.id in skillIds,
+                                onCheckedChange = { if (it) skillIds.add(sk.id) else skillIds.remove(sk.id) },
+                            )
+                            Text(sk.name)
+                        }
+                    }
+                } else {
+                    Text("Create agents and skills from the robot icon on the home screen.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(name, instructions) }, enabled = name.isNotBlank()) { Text("Save") } },
+        confirmButton = {
+            TextButton(onClick = { onSave(name, instructions, agentId, skillIds.toList()) }, enabled = name.isNotBlank()) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -201,6 +266,11 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
     val messages by vm.messages.collectAsState(initial = emptyList())
     val busy by vm.busy.collectAsState()
     val error by vm.error.collectAsState()
+    val agents by vm.agents.collectAsState(initial = emptyList())
+    val skills by vm.skills.collectAsState(initial = emptyList())
+    val pending by vm.pending.collectAsState()
+    val approval by vm.approvals.pending.collectAsState()
+    approval?.let { ApprovalDialog(it, onAnswer = { ok -> vm.approvals.answer(ok) }) }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -211,13 +281,26 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(project?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Column {
+                        Text(project?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val agentName = agents.firstOrNull { it.id == project?.agentId }?.name
+                        val skillCount = decodeIds(project?.skillIds).size
+                        if (agentName != null || skillCount > 0) {
+                            Text(
+                                listOfNotNull(agentName, if (skillCount > 0) "$skillCount skills" else null).joinToString(" · "),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Edit project & instructions") }, onClick = { menuOpen = false; editing = true })
+                            DropdownMenuItem(text = { Text("Project, agent & skills") }, onClick = { menuOpen = false; editing = true })
                             DropdownMenuItem(text = { Text("Clear chat") }, onClick = { menuOpen = false; confirmClear = true })
                             DropdownMenuItem(text = { Text("Delete project") }, onClick = { menuOpen = false; confirmDelete = true })
                         }
@@ -238,7 +321,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
                 Tab(selected = tab == 1, onClick = { tab = 1; vm.refreshFiles() }, text = { Text("Files") })
             }
             if (tab == 0) {
-                ChatPane(messages, busy, error, onSend = { vm.send(it) }, onDismissError = { vm.clearError() }, modifier = Modifier.weight(1f))
+                ChatPane(vm, messages, busy, error, pending, modifier = Modifier.weight(1f))
             } else {
                 FilesPane(vm, Modifier.weight(1f))
             }
@@ -248,11 +331,12 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
     val current = project
     if (editing && current != null) {
         ProjectDialog(
-            title = "Edit project",
-            initialName = current.name,
-            initialInstructions = current.instructions,
+            title = "Project, agent & skills",
+            initial = current,
+            agents = agents,
+            skills = skills,
             onDismiss = { editing = false },
-            onSave = { name, instructions -> vm.updateProject(name, instructions); editing = false },
+            onSave = { name, instructions, agentId, skillIds -> vm.updateProject(name, instructions, agentId, skillIds); editing = false },
         )
     }
     if (confirmClear) {
@@ -278,18 +362,32 @@ fun ConfirmDialog(title: String, text: String, confirmLabel: String, onConfirm: 
 
 @Composable
 private fun ChatPane(
+    vm: ChatViewModel,
     messages: List<MessageEntity>,
     busy: Boolean,
     error: String?,
-    onSend: (String) -> Unit,
-    onDismissError: () -> Unit,
+    pending: List<String>,
     modifier: Modifier,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
+    var attachMenu by remember { mutableStateOf(false) }
+    var capturing by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val total = messages.size + if (busy) 1 else 0
     LaunchedEffect(total) {
         if (total > 0) listState.animateScrollToItem(total - 1)
+    }
+
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        capturing?.let { vm.onCaptured(it, ok) }
+        capturing = null
+    }
+    val takeVideo = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        capturing?.let { vm.onCaptured(it, ok) }
+        capturing = null
+    }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
+        if (uris.isNotEmpty()) vm.addFromGallery(uris)
     }
 
     Column(modifier) {
@@ -303,15 +401,15 @@ private fun ChatPane(
                 item {
                     Text(
                         "Chat about tasks, or ask it to do things: \"set an alarm for 6:30\", \"what's on my calendar this week?\", " +
-                            "\"add dentist Friday 3pm\", \"open Spotify\", \"draft a text saying I'm running late\", " +
-                            "\"every morning at 7 summarise the news into today.md\".",
+                            "\"add dentist Friday 3pm\", \"open Spotify\", \"what's in this photo?\" (tap the camera), " +
+                            "\"make a skill for writing meeting minutes\".",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(8.dp),
                     )
                 }
             }
-            items(messages, key = { it.id }) { MessageBubble(it) }
+            items(messages, key = { it.id }) { MessageBubble(it, vm) }
             if (busy) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
@@ -326,42 +424,114 @@ private fun ChatPane(
             Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(error, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onDismissError) { Text("Dismiss") }
+                    TextButton(onClick = { vm.clearError() }) { Text("Dismiss") }
+                }
+            }
+        }
+        if (pending.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(pending, key = { it }) { path ->
+                    Box {
+                        MediaThumb(vm.fileFor(path), Modifier.size(72.dp))
+                        IconButton(onClick = { vm.removePending(path) }, modifier = Modifier.size(24.dp).align(Alignment.TopEnd)) {
+                            Icon(Icons.Filled.Close, "Remove", tint = Color.White)
+                        }
+                    }
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.Bottom) {
+            Box {
+                IconButton(onClick = { attachMenu = true }) { Icon(Icons.Outlined.AddAPhoto, "Add photo or video") }
+                DropdownMenu(expanded = attachMenu, onDismissRequest = { attachMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Take photo") },
+                        leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
+                        onClick = {
+                            attachMenu = false
+                            val (path, uri) = vm.newCapture(video = false)
+                            capturing = path
+                            takePhoto.launch(uri)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Record video") },
+                        leadingIcon = { Icon(Icons.Outlined.Videocam, null) },
+                        onClick = {
+                            attachMenu = false
+                            val (path, uri) = vm.newCapture(video = true)
+                            capturing = path
+                            takeVideo.launch(uri)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Choose from gallery") },
+                        leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null) },
+                        onClick = {
+                            attachMenu = false
+                            pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                        },
+                    )
+                }
+            }
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Message") },
+                placeholder = { Text(if (pending.isEmpty()) "Message" else "Ask about the photo…") },
                 maxLines = 6,
             )
             IconButton(
                 onClick = {
-                    val text = input.trim()
-                    if (text.isNotEmpty()) {
-                        onSend(text)
-                        input = ""
-                    }
+                    vm.send(input.trim())
+                    input = ""
                 },
-                enabled = !busy && input.isNotBlank(),
+                enabled = !busy && (input.isNotBlank() || pending.isNotEmpty()),
             ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
         }
     }
 }
 
+/** Thumbnail for a photo or video; tap to open it full screen. */
 @Composable
-private fun MessageBubble(m: MessageEntity) {
+fun MediaThumb(file: File, modifier: Modifier) {
+    val context = LocalContext.current
+    val bitmap by produceState<android.graphics.Bitmap?>(null, file.path) {
+        value = withContext(Dispatchers.IO) { runCatching { Media.thumbnail(file) }.getOrNull() }
+    }
+    Box(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable { runCatching { Media.open(context, file) } },
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let { Image(it.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        if (Media.isVideo(file.name)) Icon(Icons.Filled.PlayCircle, "Video", tint = Color.White, modifier = Modifier.size(28.dp))
+    }
+}
+
+@Composable
+private fun MessageBubble(m: MessageEntity, vm: ChatViewModel) {
     when (m.role) {
-        "USER" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.widthIn(max = 320.dp),
-            ) {
-                SelectionContainer { Text(m.text, Modifier.padding(12.dp)) }
+        "USER" -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val media = m.attachmentList()
+            if (media.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    media.take(4).forEach { MediaThumb(vm.fileFor(it), Modifier.size(110.dp)) }
+                }
+            }
+            if (m.text.isNotBlank()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.widthIn(max = 320.dp),
+                ) {
+                    SelectionContainer { Text(m.text, Modifier.padding(12.dp)) }
+                }
             }
         }
         "ASSISTANT" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -99,7 +99,23 @@ class AnthropicProvider(private val settings: ProviderSettings) : LlmProvider {
                     flushResults()
                     out += buildJsonObject {
                         put("role", "user")
-                        put("content", m.text)
+                        if (m.images.isEmpty()) put("content", m.text.ifBlank { "(no text)" })
+                        else putJsonArray("content") {
+                            m.images.forEach { img ->
+                                addJsonObject {
+                                    put("type", "image")
+                                    putJsonObject("source") {
+                                        put("type", "base64")
+                                        put("media_type", img.mediaType)
+                                        put("data", img.base64)
+                                    }
+                                }
+                            }
+                            addJsonObject {
+                                put("type", "text")
+                                put("text", m.text.ifBlank { "(see attached)" })
+                            }
+                        }
                     }
                 }
                 Role.ASSISTANT -> {
@@ -154,7 +170,19 @@ class OpenAiCompatProvider(private val settings: ProviderSettings) : LlmProvider
                         when (m.role) {
                             Role.USER -> {
                                 put("role", "user")
-                                put("content", m.text)
+                                if (m.images.isEmpty()) put("content", m.text)
+                                else putJsonArray("content") {
+                                    addJsonObject {
+                                        put("type", "text")
+                                        put("text", m.text.ifBlank { "(see attached)" })
+                                    }
+                                    m.images.forEach { img ->
+                                        addJsonObject {
+                                            put("type", "image_url")
+                                            putJsonObject("image_url") { put("url", "data:${img.mediaType};base64,${img.base64}") }
+                                        }
+                                    }
+                                }
                             }
                             Role.ASSISTANT -> {
                                 put("role", "assistant")

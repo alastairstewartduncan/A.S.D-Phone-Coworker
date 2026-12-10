@@ -11,6 +11,38 @@ data class Project(
     /** Standing instructions added to the system prompt for every run in this project. */
     val instructions: String = "",
     val createdAt: Long = System.currentTimeMillis(),
+    /** Agent profile used for this project's chat (null = default assistant). */
+    val agentId: Long? = null,
+    /** JSON list of skill ids attached to the project. */
+    val skillIds: String = "[]",
+)
+
+/** A reusable agent: persona/instructions, optional model, its skills and tool permissions. */
+@Entity(tableName = "agents")
+data class AgentProfile(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val description: String = "",
+    val instructions: String = "",
+    /** ProviderKind name; null = use the app's model for the job. */
+    val provider: String? = null,
+    val model: String? = null,
+    /** JSON map tool name -> ALLOW / ASK / OFF. Missing tools inherit the app-wide setting. */
+    val toolAccess: String = "{}",
+    val skillIds: String = "[]",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+/** A skill: instructions the agent loads only when relevant (like a SKILL.md). */
+@Entity(tableName = "skills")
+data class Skill(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** When to use it; always visible to the agent. */
+    val description: String = "",
+    /** Full instructions, loaded on demand. */
+    val content: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "messages", indices = [Index("projectId")])
@@ -24,6 +56,8 @@ data class MessageEntity(
     val toolCallId: String? = null,
     val toolName: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** JSON list of project-relative media paths. */
+    val attachments: String? = null,
 )
 
 @Entity(tableName = "schedules", indices = [Index("projectId")])

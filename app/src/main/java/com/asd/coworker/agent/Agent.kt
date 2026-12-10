@@ -1,25 +1,35 @@
 package com.asd.coworker.agent
 
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.asd.coworker.CoworkerApp
 import com.asd.coworker.ai.ChatMsg
+import com.asd.coworker.ai.ImageData
 import com.asd.coworker.ai.LlmProvider
 import com.asd.coworker.ai.LlmRequest
 import com.asd.coworker.ai.NanoProvider
-import com.asd.coworker.settings.ApiStyle
-import com.asd.coworker.settings.ProviderKind
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import com.asd.coworker.ai.Providers
 import com.asd.coworker.ai.Role
+import com.asd.coworker.ai.ToolCall
 import com.asd.coworker.ai.parseArgs
 import com.asd.coworker.ai.toChatMsg
 import com.asd.coworker.ai.toEntity
+import com.asd.coworker.data.AgentProfile
+import com.asd.coworker.data.Media
 import com.asd.coworker.data.Project
 import com.asd.coworker.data.RunLog
 import com.asd.coworker.data.Schedule
+import com.asd.coworker.data.Skill
+import com.asd.coworker.data.decodeIds
+import com.asd.coworker.data.decodeMap
+import com.asd.coworker.settings.ApiStyle
 import com.asd.coworker.settings.Job
 import com.asd.coworker.settings.JobModel
+import com.asd.coworker.settings.ProviderKind
+import com.asd.coworker.settings.ToolAccess
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -28,12 +38,18 @@ import java.util.Locale
 
 data class AgentResult(val finalText: String, val toolCalls: Int, val tokensIn: Int, val tokensOut: Int)
 
+/** Asks the user whether a tool call may go ahead. */
+typealias Approver = suspend (ToolCall) -> Boolean
+
 /** The agent loop: call the model, run any tools it asks for, feed results back, repeat. */
 class Agent(
     private val provider: LlmProvider,
     private val model: String,
     private val tools: List<AgentTool>,
     private val maxSteps: Int = 15,
+    /** Tools that need the user's OK before each use. */
+    private val askFirst: Set<String> = emptySet(),
+    private val approve: Approver = { false },
 ) {
     suspend fun run(
         system: String,
@@ -61,7 +77,11 @@ class Agent(
                 toolCalls++
                 val tool = tools.firstOrNull { it.spec.name == call.name }
                 val output = try {
-                    tool?.run(parseArgs(call.argumentsJson)) ?: "Error: unknown tool '${call.name}'"
+                    when {
+                        tool == null -> "Error: '${call.name}' isn't available (it may be switched off in tool access)."
+                        call.name in askFirst && !approve(call) -> "The user declined this action. Don't retry it unless they ask."
+                        else -> tool.run(parseArgs(call.argumentsJson))
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -76,7 +96,16 @@ class Agent(
     }
 }
 
-/** Builds agents from settings and runs them for chat and for scheduled tasks. */
+/** Everything needed to run one agent turn: the loop itself plus who it is and what it knows. */
+class AgentSetup(
+    val agent: Agent,
+    val jobModel: JobModel,
+    val profile: AgentProfile?,
+    val skills: List<Skill>,
+    val onDevice: Boolean,
+)
+
+/** Builds agents from settings, agent profiles and skills, and runs them for chat and scheduled tasks. */
 class AgentRunner(private val app: CoworkerApp) {
 
     private fun isOnline(): Boolean {
@@ -85,44 +114,104 @@ class AgentRunner(private val app: CoworkerApp) {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    internal suspend fun agentFor(job: Job, projectId: Long): Pair<Agent, JobModel> {
+    /** The model for a job: an agent's own model if it has one, else Settings; Nano when chat is offline. */
+    private suspend fun resolveModel(job: Job, profile: AgentProfile?): JobModel {
         var jobModel = app.settings.jobModel(job)
+        val agentProvider = ProviderKind.entries.firstOrNull { it.name == profile?.provider }
+        val agentModel = profile?.model
+        if (job == Job.CHAT && agentProvider != null && !agentModel.isNullOrBlank()) {
+            jobModel = JobModel(agentProvider, agentModel)
+        }
         val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
         if (onDevice && job == Job.SCHEDULED) {
             throw IllegalStateException(
-                "Gemini Nano only runs while the app is open. Choose a cloud or home-server model for Scheduled tasks in Settings."
+                "Gemini Nano only runs while the app is open (an Android rule). Choose a cloud or home-server model for Scheduled tasks in Settings."
             )
         }
-        // No signal in chat: fall back to the on-device model instead of failing.
         if (job == Job.CHAT && !onDevice && !isOnline()) {
             jobModel = JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID)
         }
-        // Phone tools need the app on screen, so only chat gets them.
-        val tools = if (job == Job.CHAT) defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) else defaultTools(app, projectId)
-        if (jobModel.provider.style == ApiStyle.ON_DEVICE) {
-            // Nano's window is small: give it the phone tools plus a couple of basics, not the full set.
-            val nanoTools = tools.filter { it.spec.name !in setOf("append_file", "http_get", "list_files", "read_file", "create_workflow", "list_workflows") }
-            return Agent(NanoProvider(), NanoProvider.MODEL_ID, nanoTools, maxSteps = 4) to jobModel
-        }
-        val provider = app.settings.provider(jobModel.provider)
-        if (jobModel.provider.keyRequired && provider.apiKey.isBlank()) {
+        return jobModel
+    }
+
+    private suspend fun providerFor(jobModel: JobModel, job: Job): LlmProvider {
+        if (jobModel.provider.style == ApiStyle.ON_DEVICE) return NanoProvider()
+        val settings = app.settings.provider(jobModel.provider)
+        if (jobModel.provider.keyRequired && settings.apiKey.isBlank()) {
             throw IllegalStateException("No API key for ${jobModel.provider.label}. Add one in Settings.")
         }
         if (jobModel.model.isBlank()) throw IllegalStateException("No model chosen for ${job.label}. Pick one in Settings.")
-        return Agent(Providers.create(provider), jobModel.model, tools) to jobModel
+        return Providers.create(settings)
     }
 
-    internal fun systemPrompt(project: Project, extra: String = ""): String = buildString {
-        appendLine("You are A.S.D Coworker, an AI agent running on the user's Android phone.")
-        appendLine("You are working inside the project \"${project.name}\". The project has its own folder of files;")
-        appendLine("use the file tools to read, create and update them, and save anything worth keeping there.")
-        appendLine("You can also act on the phone when the user asks: alarms, timers, calendar, opening apps and links,")
-        appendLine("drafting texts and emails (the user sends them), directions, the torch, battery status, and creating")
-        appendLine("scheduled tasks that run automatically. You can build reusable workflows (create_workflow) that the user")
-        appendLine("runs from a home-screen widget button, and start saved ones (run_workflow).")
-        appendLine("Or simply chat and help plan tasks when no action is needed.")
+    internal suspend fun agentFor(job: Job, projectId: Long, approve: Approver = { false }): AgentSetup {
+        val project = app.db.projects().get(projectId)
+        val profile = project?.agentId?.let { app.db.agents().get(it) }
+        val jobModel = resolveModel(job, profile)
+        val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
+        val provider = providerFor(jobModel, job)
+
+        val skillIds = (decodeIds(project?.skillIds) + decodeIds(profile?.skillIds)).distinct()
+        val skills = if (skillIds.isEmpty()) emptyList() else app.db.skills().byIds(skillIds)
+
+        val vision: suspend (List<ImageData>, String) -> String = { images, question ->
+            if (onDevice) "The on-device model can't view images. Switch the Chat model (or this agent's model) to Claude, OpenAI or Gemini."
+            else provider.complete(
+                LlmRequest(jobModel.model, "Look carefully at the images and answer.", listOf(ChatMsg(Role.USER, question, images = images)), emptyList())
+            ).text
+        }
+
+        // Phone, media, workflow and builder tools need the app on screen, so only chat gets them.
+        val candidates = if (job == Job.CHAT) {
+            defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
+                builderTools(app, projectId) + mediaTools(app, projectId, vision)
+        } else defaultTools(app, projectId)
+
+        val global = app.settings.toolAccess()
+        val agentAccess = decodeMap(profile?.toolAccess).mapNotNull { (k, v) -> ToolAccess.parse(v)?.let { k to it } }.toMap()
+        fun access(name: String) = agentAccess[name] ?: global[name] ?: ToolAccess.default(name)
+
+        val tools = candidates.filter { access(it.spec.name) != ToolAccess.OFF } + skillTools(skills)
+        val askFirst = tools.map { it.spec.name }.filter { it != "use_skill" && access(it) == ToolAccess.ASK }.toSet()
+
+        val agent = Agent(
+            provider = provider,
+            model = if (onDevice) NanoProvider.MODEL_ID else jobModel.model,
+            tools = tools,
+            maxSteps = if (onDevice) 6 else 15,
+            askFirst = askFirst,
+            approve = approve,
+        )
+        return AgentSetup(agent, jobModel, profile, skills, onDevice)
+    }
+
+    internal fun systemPrompt(project: Project, setup: AgentSetup, extra: String = ""): String = buildString {
+        val profile = setup.profile
+        if (profile != null) {
+            appendLine("You are \"${profile.name}\", an AI agent in the A.S.D Coworker app on the user's Android phone.")
+            if (profile.instructions.isNotBlank()) {
+                appendLine()
+                appendLine(profile.instructions.trim())
+                appendLine()
+            }
+        } else {
+            appendLine("You are A.S.D Coworker, an AI agent running on the user's Android phone.")
+        }
+        appendLine("You are working inside the project \"${project.name}\". It has its own folder of files;")
+        appendLine("use the file tools to read and save anything worth keeping. Photos and videos the user attaches are saved under media/.")
+        if (!setup.onDevice) {
+            appendLine("You can act on the phone when asked: alarms, timers, calendar, apps and links, drafting texts and emails")
+            appendLine("(the user sends them), directions, torch, battery, scheduled tasks, workflows for the home-screen widget,")
+            appendLine("looking at photos, and creating agents and skills. Or simply chat and help plan when no action is needed.")
+            appendLine("Some tools need the user's approval; if they decline, accept it and carry on.")
+        }
         appendLine("Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm VV"))}.")
         appendLine("Keep replies concise and easy to read on a phone screen.")
+        if (setup.skills.isNotEmpty()) {
+            appendLine()
+            appendLine("Skills you have (call use_skill with the name to load one before a task it covers):")
+            setup.skills.forEach { appendLine("- ${it.name}: ${it.description}") }
+        }
         if (project.instructions.isNotBlank()) {
             appendLine()
             appendLine("Project instructions from the user:")
@@ -134,6 +223,13 @@ class AgentRunner(private val app: CoworkerApp) {
         }
     }
 
+    /** A single model call with no tools, used for AI drafting. Uses the chat model (Nano when offline). */
+    suspend fun complete(system: String, user: String): String {
+        val jobModel = resolveModel(Job.CHAT, null)
+        val provider = providerFor(jobModel, Job.CHAT)
+        return provider.complete(LlmRequest(jobModel.model, system, listOf(ChatMsg(Role.USER, user)), emptyList(), maxTokens = 4096)).text
+    }
+
     /** Keep the recent conversation, always starting at a user message so tool pairs stay intact. */
     private fun trimHistory(history: List<ChatMsg>, max: Int = 60): List<ChatMsg> {
         var trimmed = history.takeLast(max)
@@ -141,12 +237,32 @@ class AgentRunner(private val app: CoworkerApp) {
         return trimmed
     }
 
-    suspend fun chat(projectId: Long, userText: String) {
+    /** Loads images for the latest few messages with attachments; older ones are mentioned by path only. */
+    private suspend fun withImages(projectId: Long, history: List<ChatMsg>): List<ChatMsg> = withContext(Dispatchers.IO) {
+        val recent = history.withIndex().filter { it.value.attachments.isNotEmpty() }.takeLast(2).map { it.index }.toSet()
+        history.mapIndexed { i, m ->
+            if (m.attachments.isEmpty()) {
+                m
+            } else {
+                val note = "\n[Attached: ${m.attachments.joinToString()}]"
+                if (i !in recent) {
+                    m.copy(text = m.text + note)
+                } else {
+                    val images = m.attachments.flatMap { path ->
+                        runCatching { Media.forModel(app.files.resolve(projectId, path)) }.getOrElse { emptyList() }
+                    }
+                    m.copy(text = m.text + note, images = images)
+                }
+            }
+        }
+    }
+
+    suspend fun chat(projectId: Long, userText: String, attachments: List<String> = emptyList(), approve: Approver = { false }) {
         val project = app.db.projects().get(projectId) ?: throw IllegalStateException("Project not found")
-        app.db.messages().insert(ChatMsg(Role.USER, userText).toEntity(projectId))
-        val history = trimHistory(app.db.messages().list(projectId).map { it.toChatMsg() })
-        val (agent, _) = agentFor(Job.CHAT, projectId)
-        agent.run(systemPrompt(project), history) { message ->
+        app.db.messages().insert(ChatMsg(Role.USER, userText, attachments = attachments).toEntity(projectId))
+        val setup = agentFor(Job.CHAT, projectId, approve)
+        val history = withImages(projectId, trimHistory(app.db.messages().list(projectId).map { it.toChatMsg() }))
+        setup.agent.run(systemPrompt(project, setup), history) { message ->
             app.db.messages().insert(message.toEntity(projectId))
         }
     }
@@ -157,11 +273,13 @@ class AgentRunner(private val app: CoworkerApp) {
         val log = try {
             val project = app.db.projects().get(schedule.projectId)
                 ?: throw IllegalStateException("The project for this task no longer exists")
-            val (agent, jobModel) = agentFor(Job.SCHEDULED, project.id)
-            modelLabel = "${jobModel.provider.label} · ${jobModel.model}"
-            val result = agent.run(
+            // Nobody is there to approve, so "Ask first" tools are declined automatically.
+            val setup = agentFor(Job.SCHEDULED, project.id) { false }
+            modelLabel = "${setup.jobModel.provider.label} · ${setup.jobModel.model}"
+            val result = setup.agent.run(
                 systemPrompt(
                     project,
+                    setup,
                     "This is an unattended scheduled run of the task \"${schedule.name}\". Nobody is watching, so do not " +
                         "ask questions: make sensible assumptions and finish the job. End with a short result " +
                         "(2–4 sentences) suitable for a phone notification.",

@@ -91,6 +91,7 @@ class RunWorkflowViewModel(private val app: CoworkerApp, private val workflowId:
     val steps: StateFlow<List<StepState>> = _steps.asStateFlow()
     private val _status = MutableStateFlow<String?>(null)
     val status: StateFlow<String?> = _status.asStateFlow()
+    val approvals = Approvals()
     private val _running = MutableStateFlow(true)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
@@ -106,7 +107,7 @@ class RunWorkflowViewModel(private val app: CoworkerApp, private val workflowId:
                     _status.value = "This workflow has no steps yet."
                     return@launch
                 }
-                val ok = WorkflowRunner(app).run(wf) { _steps.value = it }
+                val ok = WorkflowRunner(app).run(wf, approvals::request) { _steps.value = it }
                 _status.value = if (ok) "Done" else "Finished with errors"
             } catch (e: CancellationException) {
                 throw e
@@ -127,6 +128,8 @@ private fun RunWorkflowScreen(workflowId: Long, onClose: () -> Unit) {
     val steps by vm.steps.collectAsState()
     val status by vm.status.collectAsState()
     val running by vm.running.collectAsState()
+    val pending by vm.approvals.pending.collectAsState()
+    pending?.let { ApprovalDialog(it, onAnswer = { ok -> vm.approvals.answer(ok) }) }
 
     Scaffold(topBar = { TopAppBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }) }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize()) {

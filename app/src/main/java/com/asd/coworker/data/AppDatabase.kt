@@ -108,6 +108,73 @@ interface WorkflowDao {
     suspend fun deleteForProject(projectId: Long)
 }
 
+@Dao
+interface AgentDao {
+    @Query("SELECT * FROM agents ORDER BY name")
+    fun observeAll(): Flow<List<AgentProfile>>
+
+    @Query("SELECT * FROM agents ORDER BY name")
+    suspend fun all(): List<AgentProfile>
+
+    @Query("SELECT * FROM agents WHERE id = :id")
+    suspend fun get(id: Long): AgentProfile?
+
+    @Insert
+    suspend fun insert(agent: AgentProfile): Long
+
+    @Update
+    suspend fun update(agent: AgentProfile)
+
+    @Query("DELETE FROM agents WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("UPDATE projects SET agentId = NULL WHERE agentId = :id")
+    suspend fun detachFromProjects(id: Long)
+}
+
+@Dao
+interface SkillDao {
+    @Query("SELECT * FROM skills ORDER BY name")
+    fun observeAll(): Flow<List<Skill>>
+
+    @Query("SELECT * FROM skills ORDER BY name")
+    suspend fun all(): List<Skill>
+
+    @Query("SELECT * FROM skills WHERE id = :id")
+    suspend fun get(id: Long): Skill?
+
+    @Query("SELECT * FROM skills WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<Long>): List<Skill>
+
+    @Insert
+    suspend fun insert(skill: Skill): Long
+
+    @Update
+    suspend fun update(skill: Skill)
+
+    @Query("DELETE FROM skills WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+/** v2 → v3: agents and skills, and links from projects to them. */
+private val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `agents` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `instructions` TEXT NOT NULL, " +
+                "`provider` TEXT, `model` TEXT, `toolAccess` TEXT NOT NULL, `skillIds` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `skills` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`name` TEXT NOT NULL, `description` TEXT NOT NULL, `content` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)"
+        )
+        db.execSQL("ALTER TABLE `projects` ADD COLUMN `agentId` INTEGER")
+        db.execSQL("ALTER TABLE `projects` ADD COLUMN `skillIds` TEXT NOT NULL DEFAULT '[]'")
+        db.execSQL("ALTER TABLE `messages` ADD COLUMN `attachments` TEXT")
+    }
+}
+
 /** v1 → v2: adds workflows and links run logs to them, keeping existing projects and chats. */
 private val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -122,8 +189,11 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
 }
 
 @Database(
-    entities = [Project::class, MessageEntity::class, Schedule::class, RunLog::class, Workflow::class],
-    version = 2,
+    entities = [
+        Project::class, MessageEntity::class, Schedule::class, RunLog::class, Workflow::class,
+        AgentProfile::class, Skill::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -132,11 +202,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun schedules(): ScheduleDao
     abstract fun runs(): RunDao
     abstract fun workflows(): WorkflowDao
+    abstract fun agents(): AgentDao
+    abstract fun skills(): SkillDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "coworker.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

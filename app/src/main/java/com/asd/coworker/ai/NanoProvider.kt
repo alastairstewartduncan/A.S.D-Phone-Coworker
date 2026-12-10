@@ -90,7 +90,10 @@ class NanoProvider : LlmProvider {
     private fun buildPrompt(request: LlmRequest): String {
         val turns = request.messages.mapNotNull { m ->
             when (m.role) {
-                Role.USER -> m.text.takeIf { it.isNotBlank() }?.let { "User: ${it.trim()}" }
+                Role.USER -> {
+                    val note = if (m.images.isNotEmpty()) " [attached ${m.attachments.joinToString()}; the on-device model can't see images, so suggest switching Chat to a cloud model to look at them]" else ""
+                    (m.text.trim() + note).takeIf { it.isNotBlank() }?.let { "User: $it" }
+                }
                 Role.ASSISTANT -> {
                     val calls = m.toolCalls.joinToString("\n") { "TOOL {\"name\": \"${it.name}\", \"args\": ${it.argumentsJson}}" }
                     listOf(m.text.trim(), calls).filter { it.isNotBlank() }.joinToString("\n")

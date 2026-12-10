@@ -24,7 +24,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.asd.coworker.ui.AgentEditScreen
+import com.asd.coworker.ui.AgentsScreen
 import com.asd.coworker.ui.ProjectScreen
+import com.asd.coworker.ui.SkillEditScreen
 import com.asd.coworker.ui.ProjectsScreen
 import com.asd.coworker.ui.SchedulesScreen
 import com.asd.coworker.ui.SettingsScreen
@@ -67,7 +70,21 @@ private fun AppNav() {
                 onSettings = { nav.navigate("settings") },
                 onSchedules = { nav.navigate("schedules") },
                 onWorkflows = { nav.navigate("workflows") },
+                onAgents = { nav.navigate("agents") },
             )
+        }
+        composable("agents") {
+            AgentsScreen(
+                onBack = { nav.popBackStack() },
+                onEditAgent = { nav.navigate("agent/$it") },
+                onEditSkill = { nav.navigate("skill/$it") },
+            )
+        }
+        composable("agent/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            AgentEditScreen(agentId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
+        }
+        composable("skill/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            SkillEditScreen(skillId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable("workflows") {
             WorkflowsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate("workflow/$it") })

@@ -81,7 +81,7 @@ private fun fill(text: String, previous: String): String = text
 /** Runs a workflow's steps in order, passing each result to the next. Run it from a screen so phone actions work. */
 class WorkflowRunner(private val app: CoworkerApp) {
 
-    suspend fun run(workflow: Workflow, onUpdate: (List<StepState>) -> Unit): Boolean {
+    suspend fun run(workflow: Workflow, approve: Approver, onUpdate: (List<StepState>) -> Unit): Boolean {
         val steps = decodeSteps(workflow.stepsJson)
         val states = steps.mapIndexed { i, s -> StepState(i, stepTitle(s), StepStatus.PENDING) }.toMutableList()
         fun emit() = onUpdate(states.toList())
@@ -115,14 +115,15 @@ class WorkflowRunner(private val app: CoworkerApp) {
                     tool.run(args)
                 } else {
                     project ?: throw IllegalStateException("The workflow's project no longer exists")
-                    val (agent, _) = app.runner.agentFor(Job.CHAT, workflow.projectId)
+                    val setup = app.runner.agentFor(Job.CHAT, workflow.projectId, approve)
                     val filled = fill(step.prompt, previous)
                     val prompt = if (previous.isNotBlank() && !step.prompt.contains("{{previous}}")) {
                         "$filled\n\nResult of the previous step:\n$previous"
                     } else filled
-                    val result = agent.run(
+                    val result = setup.agent.run(
                         app.runner.systemPrompt(
                             project,
+                            setup,
                             "You are running step ${i + 1} of ${steps.size} of the workflow \"${workflow.name}\". " +
                                 "Do this step only, don't ask questions, and end with a short result.",
                         ),
