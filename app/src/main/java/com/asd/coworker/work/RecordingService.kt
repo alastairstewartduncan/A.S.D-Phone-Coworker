@@ -97,12 +97,13 @@ class RecordingService : Service() {
             ACTION_START -> start(intent)
             ACTION_PAUSE -> {
                 recorder?.let { runCatching { it.pause() } }
-                stopRecognizer?.let { stop -> scope.launch { stop() } }
                 _state.update { s -> s.copy(paused = true, accumulated = s.elapsed(), since = 0, partial = "") }
+                if (_state.value.live) liveJob?.cancel()
             }
             ACTION_RESUME -> {
                 recorder?.let { runCatching { it.resume() } }
                 _state.update { s -> s.copy(paused = false, since = System.currentTimeMillis()) }
+                if (_state.value.live && liveJob?.isActive != true) liveJob = scope.launch { runLive() }
             }
             ACTION_STOP -> stopRecording()
             ACTION_ADVISE -> scope.launch { advise(force = true) }
@@ -168,8 +169,6 @@ class RecordingService : Service() {
         }
     }
 
-    /** Stops the current live recognition (set while live transcription runs). */
-    private var stopRecognizer: (suspend () -> Unit)? = null
     private var liveJob: Job? = null
     private var lastAdviceAt = 0L
 
@@ -178,63 +177,17 @@ class RecordingService : Service() {
      * Returns false if this phone can't do it, so the part-by-part fallback takes over.
      */
     private suspend fun runLive(): Boolean {
-        val options = com.google.mlkit.genai.speechrecognition.speechRecognizerOptions {
-            locale = java.util.Locale.UK
-            preferredMode = com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions.Mode.MODE_ADVANCED
-        }
-        val rec = runCatching { com.google.mlkit.genai.speechrecognition.SpeechRecognition.getClient(options) }.getOrNull() ?: return false
-        stopRecognizer = { runCatching { rec.stopRecognition() } }
-        try {
-            when (runCatching { rec.checkStatus() }.getOrDefault(com.google.mlkit.genai.common.FeatureStatus.UNAVAILABLE)) {
-                com.google.mlkit.genai.common.FeatureStatus.AVAILABLE -> {}
-                com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE, com.google.mlkit.genai.common.FeatureStatus.DOWNLOADING -> {
-                    _state.update { it.copy(status = "Downloading the on-device speech model (first time only)…") }
-                    runCatching { rec.download().collect { } }
-                    if (rec.checkStatus() != com.google.mlkit.genai.common.FeatureStatus.AVAILABLE) return false
-                }
-                else -> return false
-            }
-            _state.update { it.copy(live = true, status = null) }
-            updateNotification("Listening… tap to see the live transcript")
-            var failures = 0
-            while (_state.value.recording) {
-                if (_state.value.paused) { delay(300); continue }
-                var heardAny = false
-                try {
-                    val request = com.google.mlkit.genai.speechrecognition.speechRecognizerRequest {
-                        audioSource = com.google.mlkit.genai.common.audio.AudioSource.fromMic()
-                    }
-                    rec.startRecognition(request).collect { r: com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse ->
-                        when (r) {
-                            is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.PartialTextResponse ->
-                                _state.update { it.copy(partial = r.text, heardAt = System.currentTimeMillis()) }
-                            is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.FinalTextResponse -> {
-                                heardAny = true
-                                if (r.text.isNotBlank()) onLine(r.text.trim())
-                            }
-                            is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.ErrorResponse ->
-                                _state.update { it.copy(status = "Speech: ${r.e.message}") }
-                            else -> {}
-                        }
-                    }
-                    failures = if (heardAny) 0 else failures
-                    delay(150)
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    failures++
-                    _state.update { it.copy(status = "Speech restarted: ${e.message}") }
-                    // If live never worked, hand over to the fallback.
-                    if (failures >= 3 && _state.value.lines.isEmpty()) return false
-                    delay(500)
-                }
-            }
-            return true
-        } finally {
-            runCatching { rec.stopRecognition() }
-            runCatching { rec.close() }
-            stopRecognizer = null
-        }
+        val speech = com.asd.coworker.ai.LiveSpeech(
+            this, java.util.Locale.UK,
+            onPartial = { p -> _state.update { it.copy(partial = p, heardAt = if (p.isNotBlank()) System.currentTimeMillis() else it.heardAt) } },
+            onFinal = { line -> onLine(line) },
+            onStatus = { st -> _state.update { it.copy(status = st) } },
+        )
+        _state.update { it.copy(live = true, status = null) }
+        updateNotification("Listening… tap to see the live transcript")
+        val ok = speech.run(keepGoing = { _state.value.recording }, paused = { _state.value.paused })
+        if (!ok) _state.update { it.copy(live = false, status = "Live speech isn't available on this phone") }
+        return ok || !_state.value.recording
     }
 
     private suspend fun onLine(text: String) {
@@ -296,7 +249,6 @@ class RecordingService : Service() {
 
     private fun stopRecording() {
         rotator?.cancel()
-        stopRecognizer?.let { stop -> scope.launch { stop() } }
         liveJob?.cancel()
         val s = _state.value
         if (recorder != null) finishPart()

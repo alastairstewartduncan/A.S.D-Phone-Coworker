@@ -121,35 +121,17 @@ fun CaptionsScreen(projectId: Long, onBack: () -> Unit) {
                 if (ok) translator = tr else status = "Couldn't download the translation model (needs internet once)."
             }
             status = "Listening…"
-            val options = com.google.mlkit.genai.speechrecognition.speechRecognizerOptions {
-                locale = hear.locale
-                preferredMode = com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions.Mode.MODE_ADVANCED
-            }
-            val recognizer = com.google.mlkit.genai.speechrecognition.SpeechRecognition.getClient(options)
+            val speech = com.asd.coworker.ai.LiveSpeech(
+                context, hear.locale,
+                onPartial = { partial = it },
+                onFinal = { text -> lines += Caption(text, translate(text)) },
+                onStatus = { st -> status = st },
+            )
             try {
-                if (recognizer.checkStatus() == com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE) {
-                    status = "Downloading speech model…"; recognizer.download().collect { }
-                }
-                status = null
-                val request = com.google.mlkit.genai.speechrecognition.speechRecognizerRequest {
-                    audioSource = com.google.mlkit.genai.common.audio.AudioSource.fromMic()
-                }
-                recognizer.startRecognition(request).collect { r: com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse ->
-                    when (r) {
-                        is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.PartialTextResponse -> partial = r.text
-                        is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.FinalTextResponse -> {
-                            partial = ""
-                            if (r.text.isNotBlank()) lines += Caption(r.text, translate(r.text))
-                        }
-                        is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.ErrorResponse -> status = "Speech error: ${r.e.message}"
-                        else -> {}
-                    }
-                }
+                val ok = speech.run(keepGoing = { true }, paused = { false })
+                if (!ok) status = "Live speech isn't available on this phone. Check the Google app and Speech Recognition & Synthesis are up to date."
             } catch (e: Exception) {
                 if (e !is kotlinx.coroutines.CancellationException) status = "Stopped: ${e.message}"
-            } finally {
-                runCatching { recognizer.stopRecognition() }
-                runCatching { recognizer.close() }
             }
         }
     }
