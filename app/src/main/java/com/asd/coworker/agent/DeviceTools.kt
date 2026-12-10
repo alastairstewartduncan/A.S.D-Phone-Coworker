@@ -96,7 +96,7 @@ fun deviceTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
         }
         @SuppressLint("MissingPermission")
         val loc = withTimeoutOrNull(15_000) {
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<android.location.Location?> { cont ->
                 LocationServices.getFusedLocationProviderClient(app)
                     .getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                     .addOnSuccessListener { cont.resume(it) }
