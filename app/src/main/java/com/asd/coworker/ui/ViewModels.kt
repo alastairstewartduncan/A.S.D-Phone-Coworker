@@ -29,7 +29,7 @@ import com.asd.coworker.data.McpServer
 import com.asd.coworker.ai.ToolSpec
 import com.asd.coworker.work.ScheduleManager
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Job as CoroutineJob
 import android.speech.tts.TextToSpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,7 +75,7 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
     private val _files = MutableStateFlow<List<String>>(emptyList())
     val files: StateFlow<List<String>> = _files.asStateFlow()
 
-    private var job: Job? = null
+    private var job: CoroutineJob? = null
 
     /** Text waiting in the message box (from the share sheet), taken once. */
     var initialDraft: String = ""
