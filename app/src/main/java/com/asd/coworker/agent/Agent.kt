@@ -425,7 +425,7 @@ class AgentRunner(private val app: CoworkerApp) {
             val project = app.db.projects().get(schedule.projectId)
                 ?: throw IllegalStateException("The project for this task no longer exists")
             // Nobody is there to approve, so "Ask first" tools are declined automatically.
-            val setup = agentFor(Job.SCHEDULED, project.id) { false }
+            val setup = agentFor(Job.SCHEDULED, project.id, approve = { false })
             modelLabel = "${setup.jobModel.provider.label} · ${setup.jobModel.model}"
             val result = try { setup.agent.run(
                 systemPrompt(
