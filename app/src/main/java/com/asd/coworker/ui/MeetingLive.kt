@@ -29,6 +29,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -100,6 +101,7 @@ fun ListeningBar(rec: RecState) {
 }
 
 /** During the meeting: live transcript, your notes pad, and the AI, in tabs. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveMeetingPanel(rec: RecState, projectId: Long) {
     val context = LocalContext.current
@@ -186,7 +188,7 @@ fun AskBox(hint: String, answer: suspend (String) -> String) {
 }
 
 /** After the meeting: pick a template, enhance your notes, read the transcript and ask questions. */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun AfterMeetingPanel(projectId: Long, folder: String, title: String, myNotes: String, agenda: String, onOpenChat: (String) -> Unit) {
     val context = LocalContext.current
