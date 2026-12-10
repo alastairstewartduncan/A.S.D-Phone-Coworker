@@ -423,6 +423,29 @@ private fun ChatPane(
         capturing?.let { vm.onCaptured(it, ok) }
         capturing = null
     }
+    // The app declares the CAMERA permission (for the live camera), so Android requires it to be granted
+    // before the system camera can be opened; ask first, then open it.
+    fun openCamera(video: Boolean) {
+        try {
+            val (path, uri) = vm.newCapture(video)
+            capturing = path
+            if (video) takeVideo.launch(uri) else takePhoto.launch(uri)
+        } catch (e: Exception) {
+            capturing = null
+            android.widget.Toast.makeText(context, "Couldn't open the camera: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    var wantVideo by remember { mutableStateOf(false) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) openCamera(wantVideo)
+        else android.widget.Toast.makeText(context, "Camera permission is needed to take photos.", android.widget.Toast.LENGTH_LONG).show()
+    }
+    fun withCamera(video: Boolean) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) openCamera(video)
+        else { wantVideo = video; cameraPermission.launch(android.Manifest.permission.CAMERA) }
+    }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
         if (uris.isNotEmpty()) vm.addFromGallery(uris)
     }
@@ -532,9 +555,7 @@ private fun ChatPane(
                         leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null) },
                         onClick = {
                             attachMenu = false
-                            val (path, uri) = vm.newCapture(video = false)
-                            capturing = path
-                            takePhoto.launch(uri)
+                            withCamera(false)
                         },
                     )
                     DropdownMenuItem(
@@ -542,9 +563,7 @@ private fun ChatPane(
                         leadingIcon = { Icon(Icons.Outlined.Videocam, null) },
                         onClick = {
                             attachMenu = false
-                            val (path, uri) = vm.newCapture(video = true)
-                            capturing = path
-                            takeVideo.launch(uri)
+                            withCamera(true)
                         },
                     )
                     DropdownMenuItem(
