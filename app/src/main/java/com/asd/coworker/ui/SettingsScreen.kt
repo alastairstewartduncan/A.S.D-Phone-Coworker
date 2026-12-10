@@ -1,0 +1,251 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+
+package com.asd.coworker.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.asd.coworker.settings.Job
+import com.asd.coworker.settings.JobModel
+import com.asd.coworker.settings.ProviderKind
+import com.asd.coworker.settings.ProviderSettings
+
+@Composable
+fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
+    val state by vm.state.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(state.message) {
+        state.message?.let {
+            snackbar.showSnackbar(it)
+            vm.messageShown()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("AI settings") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { padding ->
+        LazyColumn(
+            Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text("Model for each job", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Pick a provider and model per job. Tap Fetch to list the models your key can use.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(Job.entries, key = { it.name }) { job ->
+                val current = state.jobs[job]
+                if (current != null) {
+                    JobCard(
+                        job = job,
+                        current = current,
+                        models = state.models,
+                        loading = state.loadingModels,
+                        configured = state.providers,
+                        onFetch = { vm.fetchModels(it) },
+                        onSave = { vm.saveJob(job, it) },
+                    )
+                }
+            }
+            item {
+                Text("Providers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+                Text(
+                    "API keys are encrypted with the Android Keystore and only sent to the provider they belong to.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(ProviderKind.entries, key = { "p_" + it.name }) { kind ->
+                val saved = state.providers[kind]
+                if (saved != null) ProviderCard(saved, onSave = { vm.saveProvider(it) })
+            }
+        }
+    }
+}
+
+private fun isReady(settings: ProviderSettings?): Boolean =
+    settings != null && (!settings.kind.keyRequired || settings.apiKey.isNotBlank())
+
+@Composable
+private fun JobCard(
+    job: Job,
+    current: JobModel,
+    models: Map<ProviderKind, List<String>>,
+    loading: ProviderKind?,
+    configured: Map<ProviderKind, ProviderSettings>,
+    onFetch: (ProviderKind) -> Unit,
+    onSave: (JobModel) -> Unit,
+) {
+    var provider by remember(current) { mutableStateOf(current.provider) }
+    var model by remember(current) { mutableStateOf(current.model) }
+    var providerMenu by remember { mutableStateOf(false) }
+    var modelMenu by remember { mutableStateOf(false) }
+    val available = models[provider].orEmpty()
+
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(job.label, style = MaterialTheme.typography.titleSmall)
+            Text(job.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Box {
+                OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(provider.label, modifier = Modifier.weight(1f))
+                    Icon(Icons.Filled.ArrowDropDown, null)
+                }
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                    ProviderKind.entries.forEach { kind ->
+                        DropdownMenuItem(
+                            text = { Text(kind.label + if (isReady(configured[kind])) "" else "  (no key)") },
+                            onClick = {
+                                if (kind != provider) model = ""
+                                provider = kind
+                                providerMenu = false
+                            },
+                        )
+                    }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    OutlinedTextField(
+                        value = model,
+                        onValueChange = { model = it },
+                        label = { Text("Model") },
+                        singleLine = true,
+                        trailingIcon = {
+                            if (available.isNotEmpty()) {
+                                IconButton(onClick = { modelMenu = true }) { Icon(Icons.Filled.ArrowDropDown, "Choose model") }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DropdownMenu(
+                        expanded = modelMenu,
+                        onDismissRequest = { modelMenu = false },
+                        modifier = Modifier.heightIn(max = 360.dp),
+                    ) {
+                        available.forEach { id ->
+                            DropdownMenuItem(text = { Text(id) }, onClick = { model = id; modelMenu = false })
+                        }
+                    }
+                }
+                TextButton(onClick = { onFetch(provider) }, enabled = loading == null && isReady(configured[provider])) {
+                    if (loading == provider) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Fetch")
+                }
+            }
+
+            Button(
+                onClick = { onSave(JobModel(provider, model)) },
+                enabled = model.isNotBlank() && (provider != current.provider || model != current.model),
+                modifier = Modifier.align(Alignment.End),
+            ) { Text("Save") }
+        }
+    }
+}
+
+@Composable
+private fun ProviderCard(saved: ProviderSettings, onSave: (ProviderSettings) -> Unit) {
+    val kind = saved.kind
+    var url by remember(saved) { mutableStateOf(saved.baseUrl) }
+    var key by remember(saved) { mutableStateOf(saved.apiKey) }
+    var showKey by remember { mutableStateOf(false) }
+
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(kind.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (isReady(saved)) Icon(Icons.Outlined.CheckCircle, "Ready", tint = MaterialTheme.colorScheme.primary)
+            }
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Base URL") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = { Text(if (kind.keyRequired) "API key" else "API key (optional)") },
+                singleLine = true,
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showKey = !showKey }) {
+                        Icon(if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, "Show key")
+                    }
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = { url = kind.defaultBaseUrl }) { Text("Default URL") }
+                Button(
+                    onClick = { onSave(ProviderSettings(kind, url, key)) },
+                    enabled = url.isNotBlank() && (url != saved.baseUrl || key != saved.apiKey),
+                ) { Text("Save") }
+            }
+        }
+    }
+}
