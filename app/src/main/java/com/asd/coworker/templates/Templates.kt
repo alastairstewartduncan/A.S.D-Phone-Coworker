@@ -377,6 +377,8 @@ object TemplateStore {
         file(app).writeText(json.encodeToString(listSerializer, list))
     }
 
+    suspend fun addCustom(app: CoworkerApp, template: Template) = saveCustom(app, custom(app) + template)
+
     suspend fun deleteCustom(app: CoworkerApp, id: String) = saveCustom(app, custom(app).filterNot { it.id == id })
 
     /** Saves a project's current agent, skills, workflows and instructions as a reusable template. */

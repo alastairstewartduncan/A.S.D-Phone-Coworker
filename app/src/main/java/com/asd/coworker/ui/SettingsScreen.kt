@@ -120,6 +120,8 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     )
                 }
             }
+            item { RoutingCard(state, vm) }
+            item { NudgesCard(state, vm) }
             item { MemoryCard(state, vm) }
             item { TranscriptionCard(state, vm) }
             item { McpCard(vm) }
@@ -279,6 +281,7 @@ private fun PhoneAccessCard() {
                 if (calendar) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
                 else OutlinedButton(onClick = { launcher.launch(Manifest.permission.READ_CALENDAR) }) { Text("Allow") }
             }
+            ScreenControlRows()
             PermissionRow("Microphone", "Meetings, voice, listening and sound monitoring", Manifest.permission.RECORD_AUDIO)
             PermissionRow("Contacts", "Find people to call or message", Manifest.permission.READ_CONTACTS)
             PermissionRow("Location", "Where am I, and place triggers", Manifest.permission.ACCESS_FINE_LOCATION)
@@ -493,5 +496,48 @@ private fun PermissionRow(title: String, why: String, permission: String) {
         }
         if (granted) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
         else OutlinedButton(onClick = { launcher.launch(permission) }) { Text("Allow") }
+    }
+}
+
+@Composable
+private fun ScreenControlRows() {
+    val context = LocalContext.current
+    var screenOn by remember { mutableStateOf(com.asd.coworker.work.ScreenAgentService.isEnabled(context)) }
+    var overlayOk by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    var bubble by remember { mutableStateOf(context.getSharedPreferences("app", 0).getBoolean("bubble", false)) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1500)
+            screenOn = com.asd.coworker.work.ScreenAgentService.isEnabled(context)
+            overlayOk = android.provider.Settings.canDrawOverlays(context)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Screen control")
+            Text("Let the agent read the screen and tap, type and scroll in other apps (asks first by default)",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (screenOn) Icon(Icons.Outlined.CheckCircle, "On", tint = MaterialTheme.colorScheme.primary)
+        else OutlinedButton(onClick = {
+            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }) { Text("Turn on") }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Floating bubble")
+            Text("A bubble over every app: tap to ask about what's on screen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (!overlayOk) {
+            OutlinedButton(onClick = {
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + context.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }) { Text("Allow") }
+        } else {
+            androidx.compose.material3.Switch(checked = bubble, onCheckedChange = {
+                bubble = it
+                context.getSharedPreferences("app", 0).edit().putBoolean("bubble", it).apply()
+                if (it) com.asd.coworker.share.BubbleService.start(context) else com.asd.coworker.share.BubbleService.stop(context)
+            })
+        }
     }
 }

@@ -305,6 +305,41 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
 
     fun fileFor(path: String): File = app.files.resolve(projectId, path)
 
+    fun versions(path: String) = app.files.versions(projectId, path)
+
+    suspend fun restore(path: String, at: Long) = withContext(Dispatchers.IO) { app.files.restore(projectId, path, at) }
+
+    fun deleteFile(path: String) {
+        viewModelScope.launch(Dispatchers.IO) { app.files.delete(projectId, path); refreshFiles() }
+    }
+
+    fun shareFile(path: String) {
+        runCatching { com.asd.coworker.data.Exporter.share(app, app.files.resolve(projectId, path)) }
+    }
+
+    suspend fun exportFile(path: String, format: String): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val md = app.files.read(projectId, path, 500_000)
+            val base = path.substringAfterLast('/').substringBeforeLast('.')
+            val title = base.replace('_', ' ').replace('-', ' ')
+            val out = if (format == "docx") {
+                "exports/$base.docx".also { app.files.writeBytes(projectId, it, com.asd.coworker.data.Exporter.toDocx(md, title)) }
+            } else {
+                "exports/$base.pdf".also { com.asd.coworker.data.Exporter.toPdf(md, title, app.files.resolve(projectId, it)) }
+            }
+            withContext(Dispatchers.Main) { shareFile(out) }
+            refreshFiles()
+            "Saved $out"
+        }.getOrElse { "Export failed: ${it.message}" }
+    }
+
+    fun shareProject() {
+        viewModelScope.launch {
+            runCatching { com.asd.coworker.data.Exporter.share(app, com.asd.coworker.data.Bundles.exportProject(app, projectId)) }
+                .onFailure { _error.value = "Couldn't share: ${it.message}" }
+        }
+    }
+
     fun clearChat() {
         viewModelScope.launch { app.db.messages().clear(projectId) }
     }
@@ -331,6 +366,8 @@ data class SettingsState(
     val budget: Double? = null,
     val transcription: JobModel? = null,
     val lock: Boolean = false,
+    val routing: Pair<Boolean, JobModel>? = null,
+    val nudges: Pair<Boolean, String>? = null,
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -345,6 +382,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                     providers = app.settings.allProviders(), jobs = app.settings.allJobs(), toolAccess = app.settings.toolAccess(),
                     memory = app.settings.memory(), prices = app.settings.prices(), budget = app.settings.budget(),
                     transcription = app.settings.transcription(), lock = app.lockEnabled,
+                    routing = app.settings.routing(), nudges = app.settings.nudges(),
                 )
             }
         }
@@ -394,6 +432,21 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             app.settings.setTranscription(jobModel)
             _state.update { it.copy(transcription = jobModel, message = "Transcription: ${jobModel.model}") }
+        }
+    }
+
+    fun setRouting(enabled: Boolean, fast: JobModel) {
+        viewModelScope.launch {
+            app.settings.setRouting(enabled, fast)
+            _state.update { it.copy(routing = app.settings.routing(), message = if (enabled) "Smart model choice on" else "Smart model choice off") }
+        }
+    }
+
+    fun setNudges(enabled: Boolean, time: String) {
+        viewModelScope.launch {
+            app.settings.setNudges(enabled, time)
+            com.asd.coworker.work.NudgeWorker.schedule(app, if (enabled) time else null)
+            _state.update { it.copy(nudges = app.settings.nudges(), message = if (enabled) "Daily nudges at $time" else "Daily nudges off") }
         }
     }
 

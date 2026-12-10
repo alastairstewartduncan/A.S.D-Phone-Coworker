@@ -30,10 +30,15 @@ class Approvals {
         }
         val req = ApprovalRequest(call.name, details, CompletableDeferred())
         _pending.value = req
+        // If the user is in another app (e.g. the agent is operating it), ask with a notification too.
+        val id = ApprovalBroker.register(req.answer)
+        val app = ApprovalBroker.app
+        if (app != null && !app.inForeground) ApprovalBroker.notify(app, id, call.name, details)
         return try {
             req.answer.await()
         } finally {
             _pending.value = null
+            ApprovalBroker.done(id)
         }
     }
 
@@ -56,4 +61,50 @@ fun ApprovalDialog(request: ApprovalRequest, onAnswer: (Boolean) -> Unit) {
         confirmButton = { TextButton(onClick = { onAnswer(true) }) { Text("Allow") } },
         dismissButton = { TextButton(onClick = { onAnswer(false) }) { Text("Deny") } },
     )
+}
+
+/** Lets "Ask first" approvals be answered from a notification (Allow / Deny buttons). */
+object ApprovalBroker {
+    var app: com.asd.coworker.CoworkerApp? = null
+    private val pending = java.util.concurrent.ConcurrentHashMap<Int, CompletableDeferred<Boolean>>()
+    private val nextId = java.util.concurrent.atomic.AtomicInteger(5000)
+
+    fun register(d: CompletableDeferred<Boolean>): Int = nextId.incrementAndGet().also { pending[it] = d }
+
+    fun done(id: Int) {
+        pending.remove(id)
+        app?.let { androidx.core.app.NotificationManagerCompat.from(it).cancel(id) }
+    }
+
+    fun answer(id: Int, allow: Boolean) {
+        pending.remove(id)?.complete(allow)
+        app?.let { androidx.core.app.NotificationManagerCompat.from(it).cancel(id) }
+    }
+
+    fun notify(context: android.content.Context, id: Int, tool: String, details: String) {
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("approvals", "Approvals", android.app.NotificationManager.IMPORTANCE_HIGH))
+        fun action(allow: Boolean) = android.app.PendingIntent.getBroadcast(
+            context, id * 2 + if (allow) 1 else 0,
+            android.content.Intent(context, ApprovalReceiver::class.java).putExtra("id", id).putExtra("allow", allow),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = androidx.core.app.NotificationCompat.Builder(context, "approvals")
+            .setSmallIcon(com.asd.coworker.R.drawable.ic_stat_agent)
+            .setContentTitle("Allow ${tool.replace('_', ' ')}?")
+            .setContentText(details.lineSequence().firstOrNull().orEmpty())
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(details))
+            .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+            .addAction(0, "Allow", action(true))
+            .addAction(0, "Deny", action(false))
+            .setAutoCancel(true)
+            .build()
+        runCatching { androidx.core.app.NotificationManagerCompat.from(context).notify(id, n) }
+    }
+}
+
+class ApprovalReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+        ApprovalBroker.answer(intent.getIntExtra("id", -1), intent.getBooleanExtra("allow", false))
+    }
 }

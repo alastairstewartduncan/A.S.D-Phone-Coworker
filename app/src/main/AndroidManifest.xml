@@ -16,6 +16,7 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -134,6 +135,30 @@
         </service>
 
         <receiver android:name=".work.GeofenceReceiver" android:exported="false" />
+        <receiver android:name=".ui.ApprovalReceiver" android:exported="false" />
+
+        <service
+            android:name=".work.ScreenAgentService"
+            android:exported="true"
+            android:label="A.S.D Coworker screen control"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_config" />
+        </service>
+
+        <service android:name=".share.BubbleService" android:exported="false" />
+
+        <activity
+            android:name=".share.QuickAskActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.asd.coworker.quick"
+            android:theme="@style/Theme.Coworker.Floating"
+            android:windowSoftInputMode="adjustResize" />
 
         <receiver android:name=".work.BootReceiver" android:exported="true">
             <intent-filter>

@@ -175,7 +175,8 @@ fun mediaTools(
 
 /** Every tool name the user can set access for. */
 fun allToolSpecs(app: CoworkerApp): List<ToolSpec> =
-    (defaultTools(app, 0) + phoneTools(app, 0) + workflowTools(app, 0) + builderTools(app, 0) + mediaTools(app, 0) { _, _ -> "" } + memoryTools(app) + projectTools(app, 0) + deviceTools(app, 0))
+    (defaultTools(app, 0) + phoneTools(app, 0) + workflowTools(app, 0) + builderTools(app, 0) + mediaTools(app, 0) { _, _ -> "" } + memoryTools(app) + projectTools(app, 0) + deviceTools(app, 0) + documentTools(app, 0) +
+        com.asd.coworker.work.screenTools(app) + teamToolSpecs())
         .map { it.spec }
 
 data class AgentDraft(
@@ -236,3 +237,9 @@ object Drafting {
         return SkillDraft(field("name").ifBlank { fallbackName }, field("description"), match.groupValues[2].trim())
     }
 }
+
+/** Specs for the team tools (for the tool access list). */
+fun teamToolSpecs(): List<AgentTool> = listOf(
+    tool("ask_agent", "Hand a task to another of your agents and get its result.", schema("agent" to "Agent", "task" to "Task")) { "" },
+    tool("ask_agents", "Run several agents at once on different tasks.", schema("tasks" to "agent | task per line")) { "" },
+)

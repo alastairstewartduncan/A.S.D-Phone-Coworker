@@ -52,6 +52,7 @@ enum class ToolAccess(val label: String) {
         /** Tools that change things outside the chat start as "Ask first". */
         private val askByDefault = setOf(
             "create_scheduled_task", "create_workflow", "run_workflow", "create_agent", "create_skill", "attach_to_project",
+            "screen_tap", "screen_type", "screen_scroll", "screen_action",
         )
 
         fun default(tool: String): ToolAccess = if (tool in askByDefault) ASK else ALLOW
@@ -168,6 +169,50 @@ class SettingsRepository(private val context: Context) {
     suspend fun setBudgetAlertMonth(month: String) {
         context.dataStore.edit { it[budgetAlertKey] = month }
     }
+
+    // ---- Smart model choice ----
+    private val routeKey = stringPreferencesKey("auto_route")
+    private val fastProviderKey = stringPreferencesKey("fast_provider")
+    private val fastModelKey = stringPreferencesKey("fast_model")
+
+    /** The quick/cheap model for simple chat requests, or null when smart choice is off. */
+    suspend fun fastModel(): JobModel? {
+        val prefs = context.dataStore.data.first()
+        if (prefs[routeKey] != "1") return null
+        val provider = ProviderKind.entries.firstOrNull { it.name == prefs[fastProviderKey] } ?: return null
+        return JobModel(provider, prefs[fastModelKey].orEmpty().ifBlank { return null })
+    }
+
+    suspend fun routing(): Pair<Boolean, JobModel> {
+        val prefs = context.dataStore.data.first()
+        val provider = ProviderKind.entries.firstOrNull { it.name == prefs[fastProviderKey] } ?: ProviderKind.GEMINI_NANO
+        return (prefs[routeKey] == "1") to JobModel(provider, prefs[fastModelKey] ?: "gemini-nano")
+    }
+
+    suspend fun setRouting(enabled: Boolean, fast: JobModel) {
+        context.dataStore.edit {
+            it[routeKey] = if (enabled) "1" else "0"
+            it[fastProviderKey] = fast.provider.name
+            it[fastModelKey] = fast.model.trim()
+        }
+    }
+
+    // ---- Daily nudges ----
+    private val nudgeKey = stringPreferencesKey("nudges")
+    private val nudgeTimeKey = stringPreferencesKey("nudge_time")
+    private val lastNudgeKey = stringPreferencesKey("last_nudge")
+
+    suspend fun nudges(): Pair<Boolean, String> {
+        val prefs = context.dataStore.data.first()
+        return (prefs[nudgeKey] == "1") to (prefs[nudgeTimeKey] ?: "08:15")
+    }
+
+    suspend fun setNudges(enabled: Boolean, time: String) {
+        context.dataStore.edit { it[nudgeKey] = if (enabled) "1" else "0"; it[nudgeTimeKey] = time.trim() }
+    }
+
+    suspend fun lastNudge(): String? = context.dataStore.data.first()[lastNudgeKey]
+    suspend fun setLastNudge(text: String) { context.dataStore.edit { it[lastNudgeKey] = text } }
 
     // ---- Transcription (OpenAI-compatible /audio/transcriptions) ----
     private val transcribeProviderKey = stringPreferencesKey("transcribe_provider")

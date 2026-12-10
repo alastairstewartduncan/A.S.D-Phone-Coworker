@@ -280,3 +280,60 @@ fun LockCard(state: SettingsState, vm: SettingsViewModel) {
         }
     }
 }
+
+@Composable
+fun RoutingCard(state: SettingsState, vm: SettingsViewModel) {
+    val current = state.routing ?: return
+    var enabled by remember(current) { mutableStateOf(current.first) }
+    var provider by remember(current) { mutableStateOf(current.second.provider) }
+    var model by remember(current) { mutableStateOf(current.second.model) }
+    var open by remember { mutableStateOf(false) }
+    SectionCard(
+        "Smart model choice",
+        "Quick, simple messages go to a fast, cheap model (or free Gemini Nano); real work goes to your Chat model. " +
+            "Once your monthly budget is reached, everything uses the quick model. Agents with their own model aren't affected.",
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Use smart choice", Modifier.weight(1f))
+            Switch(checked = enabled, onCheckedChange = { enabled = it })
+        }
+        Box {
+            OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Quick model: ${provider.label}", Modifier.weight(1f))
+                Icon(Icons.Filled.ArrowDropDown, null)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                ProviderKind.entries.forEach { kind ->
+                    DropdownMenuItem(text = { Text(kind.label) }, onClick = {
+                        provider = kind
+                        if (kind.style == ApiStyle.ON_DEVICE) model = "gemini-nano"
+                        open = false
+                    })
+                }
+            }
+        }
+        OutlinedTextField(model, { model = it }, label = { Text("Quick model id (e.g. claude-haiku-5-5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = { vm.setRouting(enabled, JobModel(provider, model)) }, modifier = Modifier.align(Alignment.End)) { Text("Save") }
+    }
+}
+
+@Composable
+fun NudgesCard(state: SettingsState, vm: SettingsViewModel) {
+    val current = state.nudges ?: return
+    var enabled by remember(current) { mutableStateOf(current.first) }
+    var time by remember(current) { mutableStateOf(current.second) }
+    SectionCard(
+        "Daily nudges",
+        "Each morning the agent looks at overdue and due-today tasks across your projects, today's calendar and open risks, " +
+            "and sends a short \"what to focus on\" notification.",
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Send daily nudges", Modifier.weight(1f))
+            Switch(checked = enabled, onCheckedChange = { enabled = it })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(time, { time = it }, label = { Text("Time (HH:MM)") }, singleLine = true, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.setNudges(enabled, time) }, enabled = Regex("^\\d{1,2}:\\d{2}$").matches(time.trim())) { Text("Save") }
+        }
+    }
+}

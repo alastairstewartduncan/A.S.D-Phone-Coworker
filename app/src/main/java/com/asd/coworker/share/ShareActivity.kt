@@ -85,6 +85,21 @@ class ShareActivity : ComponentActivity() {
 
     private fun deliver(projectId: Long?, text: String, uris: List<Uri>) {
         lifecycleScope.launch {
+            // Shared project or template files are imported rather than attached.
+            val bundle = uris.firstOrNull { u ->
+                val n = contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }.orEmpty()
+                n.endsWith(".asdproject") || n.endsWith(".asdtemplate.json")
+            }
+            if (bundle != null) {
+                val (msg, newId) = runCatching { com.asd.coworker.data.Bundles.import(app, bundle) }.getOrElse { ("Import failed: ${it.message}") to null }
+                android.widget.Toast.makeText(this@ShareActivity, msg, android.widget.Toast.LENGTH_LONG).show()
+                newId?.let {
+                    startActivity(Intent(this@ShareActivity, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_PROJECT, it)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+                }
+                finish()
+                return@launch
+            }
             val id = projectId ?: app.newChat()
             val saved = withContext(Dispatchers.IO) {
                 uris.mapIndexedNotNull { i, uri ->

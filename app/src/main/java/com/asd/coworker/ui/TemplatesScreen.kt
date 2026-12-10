@@ -92,6 +92,16 @@ class TemplatesViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    suspend fun import(uri: android.net.Uri): Pair<String, Long?> = try {
+        com.asd.coworker.data.Bundles.import(app, uri).also { refresh() }
+    } catch (e: Exception) {
+        ("Import failed: ${e.message}") to null
+    }
+
+    fun shareTemplate(t: Template) {
+        viewModelScope.launch { runCatching { com.asd.coworker.data.Exporter.share(app, com.asd.coworker.data.Bundles.exportTemplate(app, t)) } }
+    }
+
     /** Returns the new project/chat id, or throws. */
     suspend fun use(t: Template, asChat: Boolean, into: Long?, tailor: String): Long {
         val tailored = if (tailor.isNotBlank()) TemplateStore.tailor(app, t, tailor) else null
@@ -132,12 +142,22 @@ fun TemplatesScreen(onBack: () -> Unit, onOpened: (Long) -> Unit, vm: TemplatesV
     val all = custom + BuiltInTemplates.all
     val categories = listOf("All") + all.map { it.category }.distinct()
     val shown = if (category == "All") all else all.filter { it.category == category }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val importer = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val (msg, id) = vm.import(uri)
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+            id?.let(onOpened)
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Templates") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                actions = { TextButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Import") } },
             )
         },
     ) { padding ->
@@ -257,7 +277,8 @@ fun TemplateDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { pickProject = !pickProject }, enabled = !busy) { Text("Add to a project…") }
-                    if (t.custom) TextButton(onClick = { vm.delete(t); onDeleted() }) { Text("Delete template") }
+                    TextButton(onClick = { vm.shareTemplate(t) }) { Text("Share") }
+                    if (t.custom) TextButton(onClick = { vm.delete(t); onDeleted() }) { Text("Delete") }
                 }
             }
         },

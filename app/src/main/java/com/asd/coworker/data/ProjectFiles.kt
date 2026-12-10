@@ -40,19 +40,55 @@ class ProjectFiles(private val context: Context) {
     fun write(projectId: Long, path: String, content: String) {
         val file = resolve(projectId, path)
         file.parentFile?.mkdirs()
+        keepVersion(projectId, path, file)
         file.writeText(content)
     }
 
     fun append(projectId: Long, path: String, content: String) {
         val file = resolve(projectId, path)
         file.parentFile?.mkdirs()
+        keepVersion(projectId, path, file)
         file.appendText(content)
     }
 
     fun writeBytes(projectId: Long, path: String, bytes: ByteArray) {
         val file = resolve(projectId, path)
         file.parentFile?.mkdirs()
+        keepVersion(projectId, path, file)
         file.writeBytes(bytes)
+    }
+
+    // ---- Undo: earlier versions of text files are kept in .history/<path>/<time> (last 20) ----
+
+    private fun historyDir(projectId: Long, path: String) = resolve(projectId, ".history/" + path.trim().trimStart('/'))
+
+    private fun keepVersion(projectId: Long, path: String, file: File) {
+        if (!file.isFile || file.length() == 0L || file.length() > 2_000_000) return
+        if (path.startsWith(".") || Media.isImage(path) || Media.isVideo(path) || Media.isPdf(path) || path.endsWith(".m4a")) return
+        runCatching {
+            val dir = historyDir(projectId, path).apply { mkdirs() }
+            file.copyTo(File(dir, System.currentTimeMillis().toString()), overwrite = true)
+            dir.listFiles()?.sortedByDescending { it.name }?.drop(20)?.forEach { it.delete() }
+        }
+    }
+
+    /** Earlier versions, newest first: (saved at millis, file). */
+    fun versions(projectId: Long, path: String): List<Pair<Long, File>> =
+        historyDir(projectId, path).listFiles()?.mapNotNull { f -> f.name.toLongOrNull()?.let { it to f } }
+            ?.sortedByDescending { it.first }.orEmpty()
+
+    /** Puts an earlier version back (the current one is kept as a version too, so this can be undone). */
+    fun restore(projectId: Long, path: String, savedAt: Long) {
+        val version = versions(projectId, path).firstOrNull { it.first == savedAt }?.second ?: error("Version not found")
+        val file = resolve(projectId, path)
+        keepVersion(projectId, path, file)
+        version.copyTo(file, overwrite = true)
+    }
+
+    fun delete(projectId: Long, path: String) {
+        val file = resolve(projectId, path)
+        keepVersion(projectId, path, file)
+        file.delete()
     }
 
     fun deleteProject(projectId: Long) {

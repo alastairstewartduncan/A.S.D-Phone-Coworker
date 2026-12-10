@@ -38,6 +38,11 @@ class CoworkerApp : Application() {
     /** Asks the open app to navigate somewhere (from the share sheet, the Quick Settings tile…). */
     val navRequests = MutableStateFlow<NavRequest?>(null)
 
+    /** True while any of the app's screens is visible. */
+    @Volatile var inForeground: Boolean = false
+        private set
+    private var started = 0
+
     /** When the app lock was last passed. */
     @Volatile var lastUnlock: Long = 0
 
@@ -52,11 +57,24 @@ class CoworkerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         db = AppDatabase.build(this)
+        com.asd.coworker.ui.ApprovalBroker.app = this
         settings = SettingsRepository(this)
         files = ProjectFiles(this)
         runner = AgentRunner(this)
         Notifications.createChannels(this)
         TriggerManager.sync(this)
+        if (prefs.getBoolean("bubble", false) && android.provider.Settings.canDrawOverlays(this)) {
+            runCatching { com.asd.coworker.share.BubbleService.start(this) }
+        }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(a: android.app.Activity) { started++; inForeground = started > 0 }
+            override fun onActivityStopped(a: android.app.Activity) { started--; inForeground = started > 0 }
+            override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+            override fun onActivityResumed(a: android.app.Activity) {}
+            override fun onActivityPaused(a: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+            override fun onActivityDestroyed(a: android.app.Activity) {}
+        })
     }
 
     /** Removes a project with its chat, files and scheduled tasks. */

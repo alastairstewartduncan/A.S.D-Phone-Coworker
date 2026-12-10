@@ -31,6 +31,7 @@ import com.asd.coworker.settings.ToolAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.ZonedDateTime
@@ -134,12 +135,33 @@ class AgentRunner(private val app: CoworkerApp) {
     }
 
     /** The model for a job: an agent's own model if it has one, else Settings; Nano when chat is offline. */
-    private suspend fun resolveModel(job: Job, profile: AgentProfile?): JobModel {
+    /** A quick request: short, single line, no attachments, and no words that signal real work. */
+    private fun isSimple(hint: String?): Boolean {
+        val h = hint?.trim() ?: return false
+        if (h.length > 160 || h.contains('\n')) return false
+        val heavy = listOf("plan", "analys", "analyz", "write", "report", "review", "compare", "research", "code", "fit/gap",
+            "meeting", "summar", "explain", "draft", "agenda", "workflow", "skill", "agent", "photo", "image", "monitor")
+        return heavy.none { h.contains(it, ignoreCase = true) }
+    }
+
+    /** Monthly spend in £ so far, or null if no prices or budget are set. */
+    private suspend fun overBudget(): Boolean {
+        val budget = app.settings.budget() ?: return false
+        val prices = app.settings.prices()
+        if (prices.isEmpty()) return false
+        val spent = app.db.usage().byModelSince(monthStartMillis()).sumOf { costGbp(prices, it.model, it.tokensIn, it.tokensOut) ?: 0.0 }
+        return spent >= budget
+    }
+
+    private suspend fun resolveModel(job: Job, profile: AgentProfile?, hint: String? = null): JobModel {
         var jobModel = app.settings.jobModel(job)
         val agentProvider = ProviderKind.entries.firstOrNull { it.name == profile?.provider }
         val agentModel = profile?.model
         if (job == Job.CHAT && agentProvider != null && !agentModel.isNullOrBlank()) {
             jobModel = JobModel(agentProvider, agentModel)
+        } else if (job == Job.CHAT) {
+            // Smart choice: the quick model for simple requests, and always once the monthly budget is used up.
+            app.settings.fastModel()?.let { fast -> if (isSimple(hint) || overBudget()) jobModel = fast }
         }
         val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
         if (onDevice && job == Job.SCHEDULED) {
@@ -163,10 +185,17 @@ class AgentRunner(private val app: CoworkerApp) {
         return Providers.create(settings)
     }
 
-    internal suspend fun agentFor(job: Job, projectId: Long, approve: Approver = { false }): AgentSetup {
+    internal suspend fun agentFor(
+        job: Job,
+        projectId: Long,
+        approve: Approver = { false },
+        hint: String? = null,
+        asAgent: AgentProfile? = null,
+        depth: Int = 0,
+    ): AgentSetup {
         val project = app.db.projects().get(projectId)
-        val profile = project?.agentId?.let { app.db.agents().get(it) }
-        val jobModel = resolveModel(job, profile)
+        val profile = asAgent ?: project?.agentId?.let { app.db.agents().get(it) }
+        val jobModel = resolveModel(job, profile, hint)
         val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
         val provider = providerFor(jobModel, job)
 
@@ -186,7 +215,8 @@ class AgentRunner(private val app: CoworkerApp) {
         val candidates = if (job == Job.CHAT) {
             defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
                 builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) +
-                projectTools(app, projectId) + deviceTools(app, projectId) + mcp.map { it.tool }
+                projectTools(app, projectId) + deviceTools(app, projectId) + documentTools(app, projectId) +
+                com.asd.coworker.work.screenTools(app) + (if (depth == 0) teamTools(projectId, approve) else emptyList()) + mcp.map { it.tool }
         } else defaultTools(app, projectId) + memoryTools(app) + projectTools(app, projectId) + mcp.map { it.tool }
 
         val global = app.settings.toolAccess()
@@ -251,6 +281,8 @@ class AgentRunner(private val app: CoworkerApp) {
             appendLine("looking at photos, calls (dialler), contacts, location, sensors, monitoring vibration/sound, listening,")
             appendLine("media control, volume, and creating agents and skills. Or simply chat and help plan when no action is needed.")
             appendLine("Some tools need the user's approval; if they decline, accept it and carry on.")
+            appendLine("For bigger jobs you can work as a team: ask_agent / ask_agents hand parts to the user's other agents.")
+            appendLine("You can also operate other apps with screen_read / screen_tap / screen_type when the user asks (read first, then act).")
         } else {
             appendLine("When the user attaches a photo, describe or answer about what you see in it.")
         }
@@ -298,6 +330,46 @@ class AgentRunner(private val app: CoworkerApp) {
         return response.text
     }
 
+    /** Runs another agent on a task inside this project and returns its answer (a "team" helper). */
+    private suspend fun runHelper(projectId: Long, agentName: String, task: String, approve: Approver): String {
+        val all = app.db.agents().all()
+        val helper = all.firstOrNull { it.name.equals(agentName, true) } ?: all.firstOrNull { it.name.contains(agentName, true) }
+            ?: return "No agent called \"$agentName\". Available: ${all.joinToString { it.name }.ifEmpty { "none yet (create some in Agents & skills)" }}"
+        val project = app.db.projects().get(projectId) ?: return "Project not found"
+        val setup = agentFor(Job.CHAT, projectId, approve, asAgent = helper, depth = 1)
+        return try {
+            val result = setup.agent.run(
+                systemPrompt(project, setup, "Another agent has handed you this task as part of a team. Do it fully, then reply with your result only."),
+                listOf(ChatMsg(Role.USER, task)),
+            ) { }
+            "${helper.name}: ${result.finalText}"
+        } finally {
+            withContext(NonCancellable) { recordUsage(setup, projectId, "team") }
+        }
+    }
+
+    private fun teamTools(projectId: Long, approve: Approver): List<AgentTool> = listOf(
+        tool(
+            "ask_agent",
+            "Hand a task to one of the user's other agents (e.g. a researcher, writer or reviewer) and get its result back.",
+            schema("agent" to "Agent name", "task" to "What it should do, with all the context it needs", required = listOf("agent", "task")),
+        ) { args -> runHelper(projectId, args.arg("agent"), args.arg("task"), approve) },
+        tool(
+            "ask_agents",
+            "Run several agents at the same time on different tasks and collect all their results.",
+            schema("tasks" to "One per line as: agent name | task", required = listOf("tasks")),
+        ) { args ->
+            val jobs = args.arg("tasks").lines().mapNotNull { line ->
+                val parts = line.split('|', limit = 2)
+                if (parts.size == 2 && parts[1].isNotBlank()) parts[0].trim() to parts[1].trim() else null
+            }.take(5)
+            if (jobs.isEmpty()) return@tool "Give tasks as lines of: agent name | task"
+            kotlinx.coroutines.coroutineScope {
+                jobs.map { (agent, task) -> async { runHelper(projectId, agent, task, approve) } }.map { it.await() }
+            }.joinToString("\n\n---\n\n")
+        },
+    )
+
     /** Whether chat in this project would run on Gemini Nano (set, the agent's model, or offline). */
     suspend fun chatIsOnDevice(projectId: Long): Boolean {
         val profile = app.db.projects().get(projectId)?.agentId?.let { app.db.agents().get(it) }
@@ -334,7 +406,7 @@ class AgentRunner(private val app: CoworkerApp) {
     suspend fun chat(projectId: Long, userText: String, attachments: List<String> = emptyList(), approve: Approver = { false }) {
         val project = app.db.projects().get(projectId) ?: throw IllegalStateException("Project not found")
         app.db.messages().insert(ChatMsg(Role.USER, userText, attachments = attachments).toEntity(projectId))
-        val setup = agentFor(Job.CHAT, projectId, approve)
+        val setup = agentFor(Job.CHAT, projectId, approve, hint = if (attachments.isEmpty()) userText else null)
         val history = withImages(projectId, trimHistory(app.db.messages().list(projectId).map { it.toChatMsg() }))
         var lastMessageId: Long? = null
         try {

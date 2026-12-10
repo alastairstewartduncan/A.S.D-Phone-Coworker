@@ -61,6 +61,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -251,6 +253,11 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, onM
                                 text = { Text("Record meeting") },
                                 leadingIcon = { Icon(Icons.Outlined.Mic, null) },
                                 onClick = { menuOpen = false; onRecord() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share ${noun}") },
+                                leadingIcon = { Icon(Icons.Outlined.Share, null) },
+                                onClick = { menuOpen = false; vm.shareProject() },
                             )
                             DropdownMenuItem(
                                 text = { Text("Save as template") },
@@ -709,17 +716,60 @@ private fun FilesPane(vm: ChatViewModel, modifier: Modifier) {
     }
 
     viewing?.let { (name, text) ->
-        AlertDialog(
-            onDismissRequest = { viewing = null },
-            title = { Text(name) },
-            text = {
-                SelectionContainer {
-                    Text(text, Modifier.verticalScroll(rememberScrollState()), style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = { TextButton(onClick = { viewing = null }) { Text("Close") } },
-        )
+        FileDialog(vm, name, text, onDismiss = { viewing = null; vm.refreshFiles() }, onReopen = { t -> viewing = name to t })
     }
+}
+
+/** View a file with share, export (PDF/Word), version history (undo) and delete. */
+@Composable
+private fun FileDialog(vm: ChatViewModel, path: String, text: String, onDismiss: () -> Unit, onReopen: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+    val isMarkdown = path.endsWith(".md") || path.endsWith(".txt")
+    val versions = remember(path, showHistory) { vm.versions(path) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(path, style = MaterialTheme.typography.titleSmall) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { vm.shareFile(path) }) { Text("Share") }
+                    if (isMarkdown) {
+                        OutlinedButton(onClick = { scope.launch { status = vm.exportFile(path, "pdf") } }) { Text("PDF") }
+                        OutlinedButton(onClick = { scope.launch { status = vm.exportFile(path, "docx") } }) { Text("Word") }
+                    }
+                    if (versions.isNotEmpty()) OutlinedButton(onClick = { showHistory = !showHistory }) { Text("History (${versions.size})") }
+                    TextButton(onClick = { vm.deleteFile(path); onDismiss() }) { Text("Delete") }
+                }
+                status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+                if (showHistory) {
+                    Text("Earlier versions (restoring keeps the current one, so it can be undone)", style = MaterialTheme.typography.labelMedium)
+                    versions.forEach { (at, _) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(java.text.SimpleDateFormat("EEE d MMM HH:mm:ss", java.util.Locale.UK).format(java.util.Date(at)), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    vm.restore(path, at)
+                                    onReopen(vm.readFile(path))
+                                    showHistory = false
+                                    status = "Restored"
+                                }
+                            }) { Text("Restore") }
+                        }
+                    }
+                }
+                if (Media.isImage(path) || Media.isVideo(path) || Media.isPdf(path)) {
+                    MediaThumb(vm.fileFor(path), Modifier.fillMaxWidth().height(220.dp))
+                } else if (isMarkdown) {
+                    SelectionContainer { MarkdownText(text) }
+                } else {
+                    SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 
