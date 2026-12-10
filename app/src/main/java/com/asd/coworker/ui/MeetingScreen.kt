@@ -204,7 +204,8 @@ fun MeetingScreen(projectId: Long, onBack: () -> Unit) {
                     Text(
                         when {
                             mine && rec.recording && rec.paused -> "Paused"
-                            mine && rec.recording -> "Recording · ${rec.parts.size - rec.pending}/${rec.parts.size} min transcribed"
+                            mine && rec.recording && rec.live -> "Live transcript · ${rec.lines.size} lines"
+                            mine && rec.recording -> "Recording · ${rec.parts.size - rec.pending}/${rec.parts.size} parts transcribed"
                             mine && rec.pending > 0 -> "Finishing transcript… ${rec.pending} part(s) left"
                             mine && rec.done -> "Meeting recorded"
                             else -> "Ready"
@@ -231,42 +232,8 @@ fun MeetingScreen(projectId: Long, onBack: () -> Unit) {
                 }
             }
 
-            // ---------- Live assistant ----------
-            if (mine && (rec.recording || rec.advice != null)) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(20.dp)) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AgentAvatar(28.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Live assistant", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            if (rec.advising) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                            else TextButton(onClick = { RecordingService.send(context, RecordingService.ACTION_ADVISE) }) { Text("Check now") }
-                        }
-                        val advice = rec.advice
-                        if (advice == null) {
-                            Text(
-                                if (rec.liveAssist) "Listening… advice appears every couple of minutes as the transcript builds."
-                                else "Live assist is off. Tap Check now for advice.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        } else {
-                            MarkdownText(advice)
-                            Text(
-                                "Updated ${SimpleDateFormat("HH:mm", Locale.UK).format(Date(rec.adviceAt))}",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
-                            )
-                        }
-                    }
-                }
-            }
-            if (mine && rec.transcript.isNotBlank()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(20.dp)) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text("Transcript (latest)", style = MaterialTheme.typography.titleSmall)
-                        Text("…" + rec.transcript.takeLast(700), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
+            // ---------- During the meeting: live transcript, my notes, AI ----------
+            if (mine && (rec.recording || rec.pending > 0)) LiveMeetingPanel(rec, projectId)
             rec.error?.takeIf { mine }?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
             // ---------- Set-up (before recording) ----------
@@ -326,8 +293,15 @@ fun MeetingScreen(projectId: Long, onBack: () -> Unit) {
 
             // ---------- After the meeting ----------
             val ready = (mine && rec.done) || imported != null
+            val doneFolder = imported?.first ?: rec.relFolder.takeIf { mine && rec.done }
+            if (ready && doneFolder != null) {
+                AfterMeetingPanel(
+                    projectId, doneFolder, topic.ifBlank { doneFolder.substringAfterLast('/') },
+                    if (imported != null) "" else rec.myNotes, if (imported != null) agenda else rec.agenda,
+                ) { msg -> app.pendingPrompts[projectId] = msg; RecordingService.reset(); onBack() }
+            }
             if (ready) {
-                Text("Make from this meeting", style = MaterialTheme.typography.titleSmall)
+                Text("More from this meeting", style = MaterialTheme.typography.titleSmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     meetingOutputs.forEach { (label, _) ->
                         FilterChip(
@@ -344,7 +318,7 @@ fun MeetingScreen(projectId: Long, onBack: () -> Unit) {
                     },
                     enabled = working == null,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("Create notes, tasks & checks") }
+                ) { Text("Run in chat: minutes, tasks, contradictions…") }
             }
 
             working?.let {

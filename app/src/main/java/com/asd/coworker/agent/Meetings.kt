@@ -161,3 +161,85 @@ object MeetingProcessor {
         app.db.messages().insert(ChatMsg(Role.ASSISTANT, notes.toString() + "\n_Saved to $folder/notes.md (on-device)._").toEntity(projectId))
     }
 }
+
+/** Note templates, like Granola's: the sections the enhanced notes are organised into. */
+val noteTemplates = linkedMapOf(
+    "General" to "Summary (3–5 bullets); Discussion by topic; Decisions; Open questions",
+    "1:1" to "How they're doing; Progress and wins; Blockers; Feedback both ways; Agreed next steps",
+    "Customer / discovery" to "Customer and attendees; Current process (as-is); Pain points; Requirements (to-be); Budget, timeline and decision makers; Risks; Next steps",
+    "BC workshop" to "Functional area; As-is process; To-be process; Requirements with fit/gap; Data and integrations; Decisions; Open questions",
+    "Stand-up" to "Yesterday; Today; Blockers",
+    "Sales call" to "Who they are; Needs and pains; Objections; Competitors mentioned; Buying process; Next steps",
+    "Interview" to "Candidate; Experience highlights; Strengths; Concerns; Answers to key questions; Recommendation",
+)
+
+/** Granola-style notes: your rough notes are the backbone, the transcript fills in the detail. */
+object MeetingNotes {
+    private fun transcriptFor(app: CoworkerApp, projectId: Long, folder: String) =
+        runCatching { app.files.read(projectId, "$folder/transcript.md", 400_000) }.getOrDefault("")
+
+    /** Nano's window is small: boil a long transcript down first. */
+    private suspend fun fitTranscript(app: CoworkerApp, projectId: Long, transcript: String): String {
+        if (!app.runner.chatIsOnDevice(projectId) || transcript.length <= 7_000) return transcript.takeLast(150_000)
+        val nano = NanoProvider()
+        return transcript.chunked(5_000).mapIndexed { i, chunk ->
+            nano.complete(
+                LlmRequest(NanoProvider.MODEL_ID, "Summarise this part of a meeting transcript as short factual bullets. Keep names, numbers, dates, decisions and actions.",
+                    listOf(ChatMsg(Role.USER, "Part ${i + 1}:\n$chunk")), emptyList())
+            ).text.trim()
+        }.joinToString("\n").take(6_000)
+    }
+
+    suspend fun enhance(
+        app: CoworkerApp, projectId: Long, folder: String, title: String, template: String,
+        myNotes: String, agenda: String, transcriptOverride: String? = null,
+    ): Pair<String, Int> {
+        val transcript = fitTranscript(app, projectId, transcriptOverride ?: transcriptFor(app, projectId, folder))
+        if (transcript.isBlank() && myNotes.isBlank()) throw IllegalStateException("Nothing was heard or noted in this meeting.")
+        val sections = noteTemplates[template] ?: noteTemplates.getValue("General")
+        val context = projectContext(app, projectId, if (app.runner.chatIsOnDevice(projectId)) 800 else 4_000)
+        val system = """
+            You turn a meeting into excellent notes, like Granola. British English, concise, no waffle, never invent facts.
+            1. Start with "# $title" and one line: date and who seemed to be there (if known).
+            2. If the user wrote their own notes, they are the backbone: keep every one of their points, in their order and words,
+               as headings or bullets, and add the supporting detail from the transcript as indented sub-bullets beneath each.
+            3. Then cover these sections (skip any with nothing to say): $sections.
+            4. Add "## ⚠️ Watch out" for anything that contradicts the project background or earlier decisions (skip if none).
+            5. End with "## Action items" as lines like "- [ ] task — owner — due date" (owner/date only if said).
+        """.trimIndent()
+        val user = buildString {
+            if (context.isNotBlank()) append("Project background:\n$context\n\n")
+            if (agenda.isNotBlank()) append("Agenda:\n$agenda\n\n")
+            append("My notes:\n${myNotes.ifBlank { "(none: write the notes from the transcript)" }}\n\n")
+            append("Transcript:\n${transcript.ifBlank { "(no transcript)" }}")
+        }
+        val notes = app.runner.complete(system, user, "meeting", projectId, maxTokens = 4_000).trim()
+        withContext(Dispatchers.IO) { app.files.write(projectId, "$folder/notes.md", notes + "\n") }
+        // Action items become project tasks.
+        val existing = app.db.tasks().forProject(projectId).map { it.title.lowercase() }.toMutableSet()
+        var created = 0
+        notes.substringAfter("## Action items", "").lineSequence()
+            .map { it.trim() }.filter { it.startsWith("- [ ]") || it.startsWith("- ") }
+            .forEach { line ->
+                val parts = line.removePrefix("- [ ]").removePrefix("- ").split("—", " - ").map { it.trim() }
+                val task = parts.getOrNull(0).orEmpty()
+                if (task.length > 3 && existing.add(task.lowercase())) {
+                    app.db.tasks().insert(TaskItem(projectId = projectId, title = task, owner = parts.getOrNull(1).orEmpty(),
+                        due = parts.getOrNull(2).orEmpty(), source = title))
+                    created++
+                }
+            }
+        return notes to created
+    }
+
+    /** Ask anything about a meeting (during it or after), answered from the notes and transcript. */
+    suspend fun ask(app: CoworkerApp, projectId: Long, folder: String?, question: String, liveTranscript: String? = null, notes: String = ""): String {
+        val transcript = fitTranscript(app, projectId, liveTranscript ?: folder?.let { transcriptFor(app, projectId, it) }.orEmpty())
+        val saved = notes.ifBlank { folder?.let { runCatching { app.files.read(projectId, "$it/notes.md", 20_000) }.getOrDefault("") }.orEmpty() }
+        return app.runner.complete(
+            "Answer questions about a meeting using its notes and transcript, plus the project background. Be brief and specific; say if it wasn't discussed.",
+            "Project background:\n${projectContext(app, projectId, 1_500)}\n\nNotes:\n$saved\n\nTranscript:\n$transcript\n\nQuestion: $question",
+            "meeting", projectId, maxTokens = 1_200,
+        ).trim()
+    }
+}
