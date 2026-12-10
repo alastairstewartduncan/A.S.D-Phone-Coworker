@@ -299,7 +299,9 @@ private fun ChatPane(
             if (messages.isEmpty() && !busy) {
                 item {
                     Text(
-                        "Ask anything. The agent can read and write files in this project, fetch web pages and check the time.",
+                        "Chat about tasks, or ask it to do things: \"set an alarm for 6:30\", \"what's on my calendar this week?\", " +
+                            "\"add dentist Friday 3pm\", \"open Spotify\", \"draft a text saying I'm running late\", " +
+                            "\"every morning at 7 summarise the news into today.md\".",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(8.dp),

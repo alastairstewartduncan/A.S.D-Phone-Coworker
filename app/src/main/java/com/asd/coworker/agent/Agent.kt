@@ -97,21 +97,28 @@ class AgentRunner(private val app: CoworkerApp) {
         if (job == Job.CHAT && !onDevice && !isOnline()) {
             jobModel = JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID)
         }
+        // Phone tools need the app on screen, so only chat gets them.
+        val tools = if (job == Job.CHAT) defaultTools(app, projectId) + phoneTools(app, projectId) else defaultTools(app, projectId)
         if (jobModel.provider.style == ApiStyle.ON_DEVICE) {
-            return Agent(NanoProvider(), NanoProvider.MODEL_ID, emptyList(), maxSteps = 1) to jobModel
+            // Nano's window is small: give it the phone tools plus a couple of basics, not the full set.
+            val nanoTools = tools.filter { it.spec.name !in setOf("append_file", "http_get", "list_files", "read_file") }
+            return Agent(NanoProvider(), NanoProvider.MODEL_ID, nanoTools, maxSteps = 4) to jobModel
         }
         val provider = app.settings.provider(jobModel.provider)
         if (jobModel.provider.keyRequired && provider.apiKey.isBlank()) {
             throw IllegalStateException("No API key for ${jobModel.provider.label}. Add one in Settings.")
         }
         if (jobModel.model.isBlank()) throw IllegalStateException("No model chosen for ${job.label}. Pick one in Settings.")
-        return Agent(Providers.create(provider), jobModel.model, defaultTools(app, projectId)) to jobModel
+        return Agent(Providers.create(provider), jobModel.model, tools) to jobModel
     }
 
     private fun systemPrompt(project: Project, extra: String = ""): String = buildString {
         appendLine("You are A.S.D Coworker, an AI agent running on the user's Android phone.")
         appendLine("You are working inside the project \"${project.name}\". The project has its own folder of files;")
         appendLine("use the file tools to read, create and update them, and save anything worth keeping there.")
+        appendLine("You can also act on the phone when the user asks: alarms, timers, calendar, opening apps and links,")
+        appendLine("drafting texts and emails (the user sends them), directions, the torch, battery status, and creating")
+        appendLine("scheduled tasks that run automatically. Or simply chat and help plan tasks when no action is needed.")
         appendLine("Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm VV"))}.")
         appendLine("Keep replies concise and easy to read on a phone screen.")
         if (project.instructions.isNotBlank()) {

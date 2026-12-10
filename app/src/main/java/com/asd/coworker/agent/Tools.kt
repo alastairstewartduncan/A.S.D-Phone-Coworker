@@ -22,7 +22,7 @@ class AgentTool(
     suspend fun run(args: JsonObject): String = block(args)
 }
 
-private fun schema(vararg props: Pair<String, String>, required: List<String> = emptyList()): JsonObject =
+internal fun schema(vararg props: Pair<String, String>, required: List<String> = emptyList()): JsonObject =
     buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {
@@ -36,12 +36,13 @@ private fun schema(vararg props: Pair<String, String>, required: List<String> = 
         putJsonArray("required") { required.forEach { add(it) } }
     }
 
-private fun JsonObject.arg(name: String): String =
+internal fun JsonObject.arg(name: String): String =
     (this[name] as? JsonPrimitive)?.contentOrNull ?: throw IllegalArgumentException("Missing argument: $name")
 
-private fun JsonObject.optArg(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
+internal fun JsonObject.optArg(name: String): String? =
+    (this[name] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
-private fun tool(name: String, description: String, schema: JsonObject, block: suspend (JsonObject) -> String) =
+internal fun tool(name: String, description: String, schema: JsonObject, block: suspend (JsonObject) -> String) =
     AgentTool(ToolSpec(name, description, schema), block)
 
 /** Built-in phone tools, scoped to one project's folder. Nothing here deletes or sends anything. */

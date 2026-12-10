@@ -2,6 +2,12 @@
 
 package com.asd.coworker.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +115,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     )
                 }
             }
+            item { PhoneAccessCard() }
             item {
                 Text("Providers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
                 Text(
@@ -204,7 +211,7 @@ private fun JobCard(
             if (provider.style == ApiStyle.ON_DEVICE) {
                 Text(
                     if (job == Job.SCHEDULED) "Gemini Nano only runs while the app is open, so scheduled runs will fail with it. Pick a cloud or home-server model here."
-                    else "Runs offline on the phone. Chat only: no tools or files, and a short memory (about 4K tokens).",
+                    else "Runs offline on the phone. Can use the phone tools for simple actions; short memory (about 4K tokens), so use Claude for bigger jobs.",
                     style = MaterialTheme.typography.bodySmall,
                     color = if (job == Job.SCHEDULED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -215,6 +222,31 @@ private fun JobCard(
                 enabled = model.isNotBlank() && (provider != current.provider || model != current.model),
                 modifier = Modifier.align(Alignment.End),
             ) { Text("Save") }
+        }
+    }
+}
+
+@Composable
+private fun PhoneAccessCard() {
+    val context = LocalContext.current
+    fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    var calendar by remember { mutableStateOf(granted()) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { calendar = granted() }
+
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Phone access", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "In chat the agent can set alarms and timers, open apps and links, draft texts and emails for you to send, " +
+                    "start directions, use the torch and create scheduled tasks. Reading your calendar needs permission.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Calendar", modifier = Modifier.weight(1f))
+                if (calendar) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
+                else OutlinedButton(onClick = { launcher.launch(Manifest.permission.READ_CALENDAR) }) { Text("Allow") }
+            }
         }
     }
 }
