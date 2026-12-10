@@ -55,6 +55,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.asd.coworker.ai.NanoProvider
+import com.asd.coworker.settings.ApiStyle
 import com.asd.coworker.settings.Job
 import com.asd.coworker.settings.JobModel
 import com.asd.coworker.settings.ProviderKind
@@ -116,8 +118,12 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                 )
             }
             items(ProviderKind.entries, key = { "p_" + it.name }) { kind ->
-                val saved = state.providers[kind]
-                if (saved != null) ProviderCard(saved, onSave = { vm.saveProvider(it) })
+                if (kind.style == ApiStyle.ON_DEVICE) {
+                    NanoCard(state.nanoStatus, state.nanoBusy, onCheck = { vm.checkNano() })
+                } else {
+                    val saved = state.providers[kind]
+                    if (saved != null) ProviderCard(saved, onSave = { vm.saveProvider(it) })
+                }
             }
         }
     }
@@ -157,7 +163,7 @@ private fun JobCard(
                         DropdownMenuItem(
                             text = { Text(kind.label + if (isReady(configured[kind])) "" else "  (no key)") },
                             onClick = {
-                                if (kind != provider) model = ""
+                                if (kind != provider) model = if (kind.style == ApiStyle.ON_DEVICE) NanoProvider.MODEL_ID else ""
                                 provider = kind
                                 providerMenu = false
                             },
@@ -195,11 +201,38 @@ private fun JobCard(
                 }
             }
 
+            if (provider.style == ApiStyle.ON_DEVICE) {
+                Text(
+                    if (job == Job.SCHEDULED) "Gemini Nano only runs while the app is open, so scheduled runs will fail with it. Pick a cloud or home-server model here."
+                    else "Runs offline on the phone. Chat only: no tools or files, and a short memory (about 4K tokens).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (job == Job.SCHEDULED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             Button(
                 onClick = { onSave(JobModel(provider, model)) },
                 enabled = model.isNotBlank() && (provider != current.provider || model != current.model),
                 modifier = Modifier.align(Alignment.End),
             ) { Text("Save") }
+        }
+    }
+}
+
+@Composable
+private fun NanoCard(status: String?, busy: Boolean, onCheck: () -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(ProviderKind.GEMINI_NANO.label, style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Google's on-device model (via AICore). No API key, works without signal. Chat also switches to it automatically when you're offline.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (status != null) Text(status, style = MaterialTheme.typography.bodyMedium)
+            Button(onClick = onCheck, enabled = !busy, modifier = Modifier.align(Alignment.End)) {
+                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Check / download")
+            }
         }
     }
 }

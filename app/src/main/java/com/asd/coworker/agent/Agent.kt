@@ -4,6 +4,11 @@ import com.asd.coworker.CoworkerApp
 import com.asd.coworker.ai.ChatMsg
 import com.asd.coworker.ai.LlmProvider
 import com.asd.coworker.ai.LlmRequest
+import com.asd.coworker.ai.NanoProvider
+import com.asd.coworker.settings.ApiStyle
+import com.asd.coworker.settings.ProviderKind
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.asd.coworker.ai.Providers
 import com.asd.coworker.ai.Role
 import com.asd.coworker.ai.parseArgs
@@ -74,8 +79,27 @@ class Agent(
 /** Builds agents from settings and runs them for chat and for scheduled tasks. */
 class AgentRunner(private val app: CoworkerApp) {
 
+    private fun isOnline(): Boolean {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return true
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
     private suspend fun agentFor(job: Job, projectId: Long): Pair<Agent, JobModel> {
-        val jobModel = app.settings.jobModel(job)
+        var jobModel = app.settings.jobModel(job)
+        val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
+        if (onDevice && job == Job.SCHEDULED) {
+            throw IllegalStateException(
+                "Gemini Nano only runs while the app is open. Choose a cloud or home-server model for Scheduled tasks in Settings."
+            )
+        }
+        // No signal in chat: fall back to the on-device model instead of failing.
+        if (job == Job.CHAT && !onDevice && !isOnline()) {
+            jobModel = JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID)
+        }
+        if (jobModel.provider.style == ApiStyle.ON_DEVICE) {
+            return Agent(NanoProvider(), NanoProvider.MODEL_ID, emptyList(), maxSteps = 1) to jobModel
+        }
         val provider = app.settings.provider(jobModel.provider)
         if (jobModel.provider.keyRequired && provider.apiKey.isBlank()) {
             throw IllegalStateException("No API key for ${jobModel.provider.label}. Add one in Settings.")

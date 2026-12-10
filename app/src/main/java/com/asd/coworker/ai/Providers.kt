@@ -23,6 +23,7 @@ object Providers {
     fun create(settings: ProviderSettings): LlmProvider = when (settings.kind.style) {
         ApiStyle.ANTHROPIC -> AnthropicProvider(settings)
         ApiStyle.OPENAI -> OpenAiCompatProvider(settings)
+        ApiStyle.ON_DEVICE -> NanoProvider()
     }
 }
 

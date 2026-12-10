@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.asd.coworker.CoworkerApp
+import com.asd.coworker.ai.NanoProvider
 import com.asd.coworker.ai.Providers
 import com.asd.coworker.data.Project
 import com.asd.coworker.data.Schedule
@@ -119,6 +120,8 @@ data class SettingsState(
     val models: Map<ProviderKind, List<String>> = emptyMap(),
     val loadingModels: ProviderKind? = null,
     val message: String? = null,
+    val nanoStatus: String? = null,
+    val nanoBusy: Boolean = false,
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -169,6 +172,21 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             } finally {
                 _state.update { it.copy(loadingModels = null) }
             }
+        }
+    }
+
+    /** Checks Gemini Nano on this phone and downloads it if needed. */
+    fun checkNano() {
+        viewModelScope.launch {
+            _state.update { it.copy(nanoBusy = true, nanoStatus = "Checking…") }
+            val status = try {
+                NanoProvider().ensureReady()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.message ?: e.toString()
+            }
+            _state.update { it.copy(nanoBusy = false, nanoStatus = status) }
         }
     }
 
