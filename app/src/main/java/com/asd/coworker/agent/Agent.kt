@@ -118,6 +118,8 @@ class AgentSetup(
     val skills: List<Skill>,
     val onDevice: Boolean,
     val counter: TokenCounter,
+    /** Project knowledge, open tasks and meeting records, for the system prompt. */
+    val context: String = "",
 )
 
 /** Builds agents from settings, agent profiles and skills, and runs them for chat and scheduled tasks. */
@@ -183,8 +185,9 @@ class AgentRunner(private val app: CoworkerApp) {
         val mcpAsk = mcp.filter { it.server.askFirst }.map { it.tool.spec.name }.toSet()
         val candidates = if (job == Job.CHAT) {
             defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
-                builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) + mcp.map { it.tool }
-        } else defaultTools(app, projectId) + memoryTools(app) + mcp.map { it.tool }
+                builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) +
+                projectTools(app, projectId) + mcp.map { it.tool }
+        } else defaultTools(app, projectId) + memoryTools(app) + projectTools(app, projectId) + mcp.map { it.tool }
 
         val global = app.settings.toolAccess()
         val agentAccess = decodeMap(profile?.toolAccess).mapNotNull { (k, v) -> ToolAccess.parse(v)?.let { k to it } }.toMap()
@@ -204,7 +207,8 @@ class AgentRunner(private val app: CoworkerApp) {
             approve = approve,
             counter = counter,
         )
-        return AgentSetup(agent, jobModel, profile, skills, onDevice, counter)
+        val context = projectContext(app, projectId, if (onDevice) 1_500 else 8_000)
+        return AgentSetup(agent, jobModel, profile, skills, onDevice, counter, context)
     }
 
     /** Saves what a run used so the chat, project and Settings can show it. */
@@ -261,6 +265,12 @@ class AgentRunner(private val app: CoworkerApp) {
             appendLine("Skills you have (call use_skill with the name to load one before a task it covers):")
             setup.skills.forEach { appendLine("- ${it.name}: ${it.description}") }
         }
+        if (setup.context.isNotBlank()) {
+            appendLine()
+            appendLine(setup.context.trim())
+            appendLine("Use search_project to look back through this project's files, past chats and tasks before answering")
+            appendLine("questions about its history. Add actions with add_task. Keep context.md updated with key decisions and facts.")
+        }
         if (project.instructions.isNotBlank()) {
             appendLine()
             appendLine("Project instructions from the user:")
@@ -273,17 +283,24 @@ class AgentRunner(private val app: CoworkerApp) {
     }
 
     /** A single model call with no tools, used for AI drafting. Uses the chat model (Nano when offline). */
-    suspend fun complete(system: String, user: String): String {
-        val jobModel = resolveModel(Job.CHAT, null)
+    suspend fun complete(system: String, user: String, source: String = "draft", projectId: Long? = null, maxTokens: Int = 4096): String {
+        val profile = projectId?.let { id -> app.db.projects().get(id)?.agentId?.let { app.db.agents().get(it) } }
+        val jobModel = resolveModel(Job.CHAT, profile)
         val provider = providerFor(jobModel, Job.CHAT)
-        val response = provider.complete(LlmRequest(jobModel.model, system, listOf(ChatMsg(Role.USER, user)), emptyList(), maxTokens = 4096))
+        val response = provider.complete(LlmRequest(jobModel.model, system, listOf(ChatMsg(Role.USER, user)), emptyList(), maxTokens = maxTokens))
         app.db.usage().insert(
             UsageRecord(
-                projectId = null, source = "draft", provider = jobModel.provider.label, model = jobModel.model,
+                projectId = projectId, source = source, provider = jobModel.provider.label, model = jobModel.model,
                 tokensIn = response.inputTokens, tokensOut = response.outputTokens,
             )
         )
         return response.text
+    }
+
+    /** Whether chat in this project would run on Gemini Nano (set, the agent's model, or offline). */
+    suspend fun chatIsOnDevice(projectId: Long): Boolean {
+        val profile = app.db.projects().get(projectId)?.agentId?.let { app.db.agents().get(it) }
+        return resolveModel(Job.CHAT, profile).provider.style == ApiStyle.ON_DEVICE
     }
 
     /** Keep the recent conversation, always starting at a user message so tool pairs stay intact. */

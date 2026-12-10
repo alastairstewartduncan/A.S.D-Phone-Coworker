@@ -85,17 +85,20 @@ fun TranscriptionCard(state: SettingsState, vm: SettingsViewModel) {
     var open by remember { mutableStateOf(false) }
     SectionCard(
         "Meeting transcription",
-        "Used by the meeting recorder. OpenAI (whisper-1 or gpt-4o-transcribe), or a Whisper server on your laptop " +
-            "with an OpenAI-compatible API (choose the home-server provider).",
+        "Used by the meeting recorder. On the phone works offline and free (Google's on-device speech recognition); " +
+            "OpenAI (whisper-1 or gpt-4o-transcribe) is usually more accurate; or a Whisper server on your laptop via the home-server provider.",
     ) {
         Box {
             OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(provider.label, Modifier.weight(1f))
+                Text(if (provider.style == ApiStyle.ON_DEVICE) "On the phone (offline, free)" else provider.label, Modifier.weight(1f))
                 Icon(Icons.Filled.ArrowDropDown, null)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                ProviderKind.entries.filter { it.style == ApiStyle.OPENAI }.forEach { kind ->
-                    DropdownMenuItem(text = { Text(kind.label) }, onClick = { provider = kind; open = false })
+                ProviderKind.entries.filter { it.style == ApiStyle.OPENAI || it.style == ApiStyle.ON_DEVICE }.forEach { kind ->
+                    DropdownMenuItem(
+                        text = { Text(if (kind.style == ApiStyle.ON_DEVICE) "On the phone (offline, free)" else kind.label) },
+                        onClick = { provider = kind; if (kind.style == ApiStyle.ON_DEVICE) model = "on-device"; open = false },
+                    )
                 }
             }
         }

@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,7 +77,7 @@ fun ProjectsScreen(
     onNewChat: () -> Unit,
     onTemplates: () -> Unit,
     onVoiceChat: () -> Unit,
-    onRecordMeeting: () -> Unit,
+    onRecordMeeting: (Long?) -> Unit,
     vm: ProjectsViewModel = viewModel(),
     templatesVm: TemplatesViewModel = viewModel(),
 ) {
@@ -90,6 +91,7 @@ fun ProjectsScreen(
     var showNew by remember { mutableStateOf(false) }
     var showAllChats by remember { mutableStateOf(false) }
     var template by remember { mutableStateOf<Template?>(null) }
+    var pickMeeting by remember { mutableStateOf(false) }
 
     val chats = projects.filter { it.kind == Project.KIND_CHAT }
     val realProjects = projects.filter { it.kind != Project.KIND_CHAT }
@@ -116,7 +118,7 @@ fun ProjectsScreen(
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ActionTile("New chat", Icons.Outlined.ChatBubbleOutline, Brand.gradient(0), Modifier.weight(1f), onNewChat)
-                        ActionTile("Record meeting", Icons.Outlined.GraphicEq, Brand.gradient(6), Modifier.weight(1f), onRecordMeeting)
+                        ActionTile("Record meeting", Icons.Outlined.GraphicEq, Brand.gradient(6), Modifier.weight(1f), { pickMeeting = true })
                         ActionTile("Templates", Icons.Outlined.AutoAwesome, Brand.gradient(1), Modifier.weight(1f), onTemplates)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -188,6 +190,25 @@ fun ProjectsScreen(
                 vm.create(name, instructions, agentId, skillIds)
                 showNew = false
             },
+        )
+    }
+    if (pickMeeting) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pickMeeting = false },
+            title = { Text("Which project is this meeting for?") },
+            text = {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "The assistant uses the project's history, tasks and skills, and files the notes and tasks there.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    realProjects.forEachIndexed { i, p ->
+                        ListRow(p.name, null, Brand.gradientFor(p.name + "p"), { pickMeeting = false; onRecordMeeting(p.id) }, initial = p.name.take(1).uppercase())
+                    }
+                    ListRow("Quick meeting (new chat)", null, Brand.gradient(6), { pickMeeting = false; onRecordMeeting(null) }, icon = Icons.Outlined.GraphicEq)
+                }
+            },
+            confirmButton = { TextButton(onClick = { pickMeeting = false }) { Text("Cancel") } },
         )
     }
     template?.let { t ->

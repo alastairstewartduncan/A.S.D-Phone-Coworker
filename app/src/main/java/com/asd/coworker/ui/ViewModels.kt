@@ -63,6 +63,26 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
     val agents = app.db.agents().observeAll()
     val skills = app.db.skills().observeAll()
     val approvals = Approvals()
+    val tasks = app.db.tasks().observeForProject(projectId)
+
+    fun addTask(title: String, owner: String, due: String) {
+        viewModelScope.launch {
+            app.db.tasks().insert(com.asd.coworker.data.TaskItem(projectId = projectId, title = title.trim(), owner = owner.trim(), due = due.trim(), source = "added by you"))
+        }
+    }
+
+    fun toggleTask(t: com.asd.coworker.data.TaskItem) {
+        viewModelScope.launch {
+            app.db.tasks().update(
+                t.copy(status = if (t.status == com.asd.coworker.data.TaskItem.STATUS_DONE) com.asd.coworker.data.TaskItem.STATUS_OPEN else com.asd.coworker.data.TaskItem.STATUS_DONE)
+            )
+        }
+    }
+
+    fun deleteTask(t: com.asd.coworker.data.TaskItem) {
+        viewModelScope.launch { app.db.tasks().delete(t.id) }
+    }
+
     val usage = app.db.usage().observeForProject(projectId)
     val usageTotal = app.db.usage().observeProjectTotal(projectId)
 

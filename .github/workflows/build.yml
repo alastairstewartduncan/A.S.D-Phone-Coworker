@@ -21,14 +21,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Speech API probe (diagnostic)
-        if: always()
-        run: |
-          curl -s https://dl.google.com/android/maven2/com/google/mlkit/genai-speech-recognition/maven-metadata.xml | grep -o "<version>[^<]*</version>"
-          f=$(find ~/.gradle/caches -name "genai-speech-recognition*.aar" | head -1)
-          mkdir -p /tmp/sr && unzip -o -q "$f" classes.jar -d /tmp/sr && cd /tmp/sr && unzip -o -q classes.jar
-          javap -cp /tmp/sr com.google.mlkit.genai.speechrecognition.SpeechRecognizerRequest\$Builder com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse\$FinalTextResponse com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse\$ErrorResponse | head -40
-
       - name: Build debug APK
         run: |
           chmod +x gradlew

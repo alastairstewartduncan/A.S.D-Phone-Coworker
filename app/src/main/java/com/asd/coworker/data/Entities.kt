@@ -175,3 +175,25 @@ data class Trigger(
     val enabled: Boolean = true,
     val lastFired: Long? = null,
 )
+
+/** A project task: from chat, a meeting or added by hand. */
+@Entity(tableName = "tasks", indices = [Index("projectId")])
+data class TaskItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val title: String,
+    val details: String = "",
+    val owner: String = "",
+    /** yyyy-MM-dd or blank */
+    val due: String = "",
+    /** OPEN or DONE */
+    val status: String = STATUS_OPEN,
+    /** Where it came from, e.g. "meeting 2026-12-10" or "chat". */
+    val source: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+) {
+    companion object {
+        const val STATUS_OPEN = "OPEN"
+        const val STATUS_DONE = "DONE"
+    }
+}

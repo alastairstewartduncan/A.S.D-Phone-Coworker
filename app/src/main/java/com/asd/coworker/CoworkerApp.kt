@@ -32,6 +32,9 @@ class CoworkerApp : Application() {
     /** Text and attachments shared in from other apps, waiting in a chat's message box. */
     val pendingDrafts = ConcurrentHashMap<Long, Draft>()
 
+    /** Audio files shared in, waiting on a project's meeting screen. */
+    val pendingMeetingFiles = ConcurrentHashMap<Long, String>()
+
     /** Asks the open app to navigate somewhere (from the share sheet, the Quick Settings tile…). */
     val navRequests = MutableStateFlow<NavRequest?>(null)
 
@@ -64,6 +67,7 @@ class CoworkerApp : Application() {
         WorkflowWidget.refresh(this)
         db.messages().clear(projectId)
         db.usage().clearProject(projectId)
+        db.tasks().deleteForProject(projectId)
         db.projects().delete(projectId)
         files.deleteProject(projectId)
     }

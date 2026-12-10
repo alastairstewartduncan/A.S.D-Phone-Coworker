@@ -17,6 +17,7 @@ object Transcriber {
 
     suspend fun transcribe(app: CoworkerApp, file: File): String = withContext(Dispatchers.IO) {
         val choice = app.settings.transcription()
+        if (choice.provider.style == ApiStyle.ON_DEVICE) return@withContext OnDeviceTranscriber.transcribe(file)
         val provider = app.settings.provider(choice.provider)
         if (choice.provider.style != ApiStyle.OPENAI) {
             throw IOException("Transcription needs an OpenAI-compatible provider. Choose one in Settings → Meeting transcription.")
@@ -76,18 +77,18 @@ object OnDeviceTranscriber {
                 throw IOException("On-device transcription isn't available on this phone. Update Android and the AICore app, or choose a cloud provider.")
             }
             onProgress("Transcribing on the phone…")
-            val source = com.google.mlkit.genai.speechrecognition.AudioSource.fromFile(file)
+            val source = com.google.mlkit.genai.common.audio.AudioSource.fromFile(file)
             val parts = mutableListOf<String>()
             try {
                 val request = com.google.mlkit.genai.speechrecognition.speechRecognizerRequest { audioSource = source }
-                recognizer.startRecognition(request).collect { response ->
+                recognizer.startRecognition(request).collect { response: com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse ->
                     when (response) {
                         is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.FinalTextResponse -> {
                             parts += response.text
                             onProgress("Transcribing on the phone… ${parts.joinToString(" ").length} characters so far")
                         }
                         is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.ErrorResponse ->
-                            throw IOException("On-device transcription failed: ${response}")
+                            throw IOException("On-device transcription failed: ${response.e.message}")
                         else -> {}
                     }
                 }

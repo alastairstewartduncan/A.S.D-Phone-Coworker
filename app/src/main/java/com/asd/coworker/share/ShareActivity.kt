@@ -100,6 +100,17 @@ class ShareActivity : ComponentActivity() {
                     }.getOrNull()
                 }
             }
+            // A shared recording (e.g. from the phone's recorder app) goes to the meeting screen to be transcribed.
+            saved.firstOrNull { it.substringAfterLast('.').lowercase() in setOf("m4a", "mp3", "wav", "ogg", "aac", "flac", "amr", "3gp") }?.let { audio ->
+                app.pendingMeetingFiles[id] = app.files.resolve(id, audio).path
+                startActivity(
+                    Intent(this@ShareActivity, MainActivity::class.java)
+                        .putExtra(MainActivity.EXTRA_OPEN_MEETING, id)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                )
+                finish()
+                return@launch
+            }
             val visual = saved.filter { it.startsWith("media/") }
             val others = saved - visual.toSet()
             val draft = buildString {

@@ -22,5 +22,6 @@ fun sourceLabel(source: String) = when (source) {
     "scheduled" -> "Scheduled tasks"
     "workflow" -> "Workflows"
     "draft" -> "AI drafting (agents & skills)"
+    "meeting" -> "Meetings (live assistant & notes)"
     else -> source.replaceFirstChar { it.uppercase() }
 }

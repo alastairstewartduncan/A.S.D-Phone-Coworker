@@ -240,6 +240,45 @@ interface TriggerDao {
     suspend fun forWorkflow(workflowId: Long): List<Trigger>
 }
 
+@Dao
+interface TaskDao {
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY status DESC, CASE WHEN due = '' THEN 1 ELSE 0 END, due, id")
+    fun observeForProject(projectId: Long): Flow<List<TaskItem>>
+
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY status DESC, id")
+    suspend fun forProject(projectId: Long): List<TaskItem>
+
+    @Query("SELECT COUNT(*) FROM tasks WHERE status = 'OPEN'")
+    fun observeOpenCount(): Flow<Int>
+
+    @Query("SELECT * FROM tasks WHERE id = :id")
+    suspend fun get(id: Long): TaskItem?
+
+    @Insert
+    suspend fun insert(task: TaskItem): Long
+
+    @Update
+    suspend fun update(task: TaskItem)
+
+    @Query("DELETE FROM tasks WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM tasks WHERE projectId = :projectId")
+    suspend fun deleteForProject(projectId: Long)
+}
+
+/** v5 → v6: project tasks. */
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `projectId` INTEGER NOT NULL, " +
+                "`title` TEXT NOT NULL, `details` TEXT NOT NULL, `owner` TEXT NOT NULL, `due` TEXT NOT NULL, `status` TEXT NOT NULL, " +
+                "`source` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_projectId` ON `tasks` (`projectId`)")
+    }
+}
+
 /** v4 → v5: standalone chats, MCP servers and workflow triggers. */
 private val MIGRATION_4_5 = object : Migration(4, 5) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -303,9 +342,9 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
 @Database(
     entities = [
         Project::class, MessageEntity::class, Schedule::class, RunLog::class, Workflow::class,
-        AgentProfile::class, Skill::class, UsageRecord::class, McpServer::class, Trigger::class,
+        AgentProfile::class, Skill::class, UsageRecord::class, McpServer::class, Trigger::class, TaskItem::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -319,11 +358,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun usage(): UsageDao
     abstract fun mcp(): McpDao
     abstract fun triggers(): TriggerDao
+    abstract fun tasks(): TaskDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "coworker.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

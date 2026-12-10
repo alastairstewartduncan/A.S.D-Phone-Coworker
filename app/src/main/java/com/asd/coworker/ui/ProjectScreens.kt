@@ -61,6 +61,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.font.FontWeight
@@ -206,6 +207,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, sta
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val speaking by vm.speakReplies.collectAsState()
+    val tasks by vm.tasks.collectAsState(initial = emptyList())
     var savingTemplate by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -270,15 +272,17 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, sta
                 .fillMaxSize()
         ) {
             if (!isChat) {
+                val openTasks = tasks.count { it.status == com.asd.coworker.data.TaskItem.STATUS_OPEN }
                 TabRow(selectedTabIndex = tab) {
                     Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Chat") })
-                    Tab(selected = tab == 1, onClick = { tab = 1; vm.refreshFiles() }, text = { Text("Files") })
+                    Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(if (openTasks > 0) "Tasks ($openTasks)" else "Tasks") })
+                    Tab(selected = tab == 2, onClick = { tab = 2; vm.refreshFiles() }, text = { Text("Files") })
                 }
             }
-            if (tab == 0 || isChat) {
-                ChatPane(vm, messages, busy, error, pending, onRecord, startVoice, modifier = Modifier.weight(1f))
-            } else {
-                FilesPane(vm, Modifier.weight(1f))
+            when {
+                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, startVoice, modifier = Modifier.weight(1f))
+                tab == 1 -> TasksPane(vm, tasks, Modifier.weight(1f))
+                else -> FilesPane(vm, Modifier.weight(1f))
             }
         }
     }
@@ -705,5 +709,83 @@ private fun FilesPane(vm: ChatViewModel, modifier: Modifier) {
             },
             confirmButton = { TextButton(onClick = { viewing = null }) { Text("Close") } },
         )
+    }
+}
+
+
+@Composable
+private fun TasksPane(vm: ChatViewModel, tasks: List<com.asd.coworker.data.TaskItem>, modifier: Modifier) {
+    var title by remember { mutableStateOf("") }
+    var owner by remember { mutableStateOf("") }
+    var due by remember { mutableStateOf("") }
+    var showDone by remember { mutableStateOf(false) }
+    val open = tasks.filter { it.status == com.asd.coworker.data.TaskItem.STATUS_OPEN }
+    val done = tasks.filter { it.status == com.asd.coworker.data.TaskItem.STATUS_DONE }
+    val today = java.time.LocalDate.now().toString()
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("New task") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(owner, { owner = it }, label = { Text("Owner") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(due, { due = it }, label = { Text("Due yyyy-mm-dd") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    TextButton(
+                        onClick = { vm.addTask(title, owner, due); title = ""; owner = ""; due = "" },
+                        enabled = title.isNotBlank(),
+                        modifier = Modifier.align(Alignment.End),
+                    ) { Text("Add") }
+                }
+            }
+        }
+        if (open.isEmpty()) {
+            item {
+                Text(
+                    "No open tasks. Meetings and chat add them automatically (\"add a task to…\").",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
+        }
+        items(open, key = { it.id }) { t -> TaskRow(t, overdue = t.due.isNotBlank() && t.due < today, onToggle = { vm.toggleTask(t) }, onDelete = { vm.deleteTask(t) }) }
+        if (done.isNotEmpty()) {
+            item {
+                TextButton(onClick = { showDone = !showDone }) { Text(if (showDone) "Hide done (${done.size})" else "Show done (${done.size})") }
+            }
+            if (showDone) items(done, key = { it.id }) { t -> TaskRow(t, overdue = false, onToggle = { vm.toggleTask(t) }, onDelete = { vm.deleteTask(t) }) }
+        }
+    }
+}
+
+@Composable
+private fun TaskRow(t: com.asd.coworker.data.TaskItem, overdue: Boolean, onToggle: () -> Unit, onDelete: () -> Unit) {
+    val done = t.status == com.asd.coworker.data.TaskItem.STATUS_DONE
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = done, onCheckedChange = { onToggle() })
+            Column(Modifier.weight(1f)) {
+                Text(
+                    t.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textDecoration = if (done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                    color = if (done) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
+                )
+                val meta = listOfNotNull(
+                    t.owner.ifBlank { null }?.let { "👤 $it" },
+                    t.due.ifBlank { null }?.let { (if (overdue) "⚠️ " else "📅 ") + it },
+                    t.source.ifBlank { null },
+                )
+                if (meta.isNotEmpty()) {
+                    Text(
+                        meta.joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete task", tint = MaterialTheme.colorScheme.outline) }
+        }
     }
 }

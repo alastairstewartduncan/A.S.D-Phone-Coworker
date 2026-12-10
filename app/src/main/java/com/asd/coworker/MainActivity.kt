@@ -113,17 +113,22 @@ class MainActivity : FragmentActivity() {
             intent.getBooleanExtra(EXTRA_VOICE_CHAT, false) -> lifecycleScope.launch {
                 app.navRequests.value = NavRequest(app.newChat(), voice = true)
             }
+            intent.getLongExtra(EXTRA_OPEN_MEETING, -1L) > 0 -> {
+                app.navRequests.value = NavRequest(intent.getLongExtra(EXTRA_OPEN_MEETING, -1L), record = true)
+            }
             intent.getLongExtra(EXTRA_OPEN_PROJECT, -1L) > 0 -> {
                 app.navRequests.value = NavRequest(intent.getLongExtra(EXTRA_OPEN_PROJECT, -1L))
             }
         }
         intent.removeExtra(EXTRA_VOICE_CHAT)
         intent.removeExtra(EXTRA_OPEN_PROJECT)
+        intent.removeExtra(EXTRA_OPEN_MEETING)
     }
 
     companion object {
         const val EXTRA_VOICE_CHAT = "voice_chat"
         const val EXTRA_OPEN_PROJECT = "open_project"
+        const val EXTRA_OPEN_MEETING = "open_meeting"
     }
 }
 
@@ -172,9 +177,9 @@ private fun AppNav() {
                 onNewChat = { scope.launch { nav.navigate("project/${app.newChat()}") } },
                 onTemplates = { nav.navigate("templates") },
                 onVoiceChat = { scope.launch { nav.navigate("project/${app.newChat()}?voice=true") } },
-                onRecordMeeting = {
+                onRecordMeeting = { projectId ->
                     scope.launch {
-                        val id = app.newChat()
+                        val id = projectId ?: app.newChat()
                         nav.navigate("project/$id")
                         nav.navigate("meeting/$id")
                     }
