@@ -129,4 +129,13 @@ data class UsageTotal(val tokensIn: Long, val tokensOut: Long, val turns: Int)
 
 data class ModelUsage(val provider: String, val model: String, val tokensIn: Long, val tokensOut: Long, val turns: Int)
 
+data class ModelSourceUsage(
+    val provider: String,
+    val model: String,
+    val source: String,
+    val tokensIn: Long,
+    val tokensOut: Long,
+    val turns: Int,
+)
+
 data class ProjectUsage(val projectId: Long?, val tokensIn: Long, val tokensOut: Long, val turns: Int)

@@ -216,6 +216,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     )
     val usageByModel = app.db.usage().observeByModel()
+    val usageByModelAndSource = app.db.usage().observeByModelAndSource()
 
     fun resetUsage() {
         viewModelScope.launch {

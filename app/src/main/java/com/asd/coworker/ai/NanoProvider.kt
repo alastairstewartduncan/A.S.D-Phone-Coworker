@@ -74,7 +74,10 @@ class NanoProvider : LlmProvider {
             )
         }
         val text = response.candidates.firstOrNull()?.text.orEmpty().trim()
-        return parseToolCall(text)
+        // Nano doesn't report usage, so estimate (~4 characters per token, ~260 per image).
+        val estIn = buildPrompt(request, imagesSent = images.isNotEmpty()).length / 4 + images.size * 260
+        val estOut = text.length / 4
+        return parseToolCall(text).copy(inputTokens = estIn, outputTokens = estOut)
     }
 
     /**

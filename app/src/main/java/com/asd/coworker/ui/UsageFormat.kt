@@ -9,6 +9,18 @@ fun fmtTokens(n: Long): String = when {
     else -> String.format(Locale.UK, "%,d", n)
 }
 
-fun usageLine(tokensIn: Long, tokensOut: Long): String =
-    if (tokensIn == 0L && tokensOut == 0L) "on-device, not counted"
-    else "${fmtTokens(tokensIn + tokensOut)} tokens (${fmtTokens(tokensIn)} in · ${fmtTokens(tokensOut)} out)"
+fun usageLine(tokensIn: Long, tokensOut: Long, estimated: Boolean = false): String {
+    val approx = if (estimated) "≈" else ""
+    return "$approx${fmtTokens(tokensIn + tokensOut)} tokens ($approx${fmtTokens(tokensIn)} in · $approx${fmtTokens(tokensOut)} out)"
+}
+
+/** Nano counts are estimates: it runs on the phone and doesn't report usage. */
+fun isEstimated(provider: String) = provider.startsWith("On-device")
+
+fun sourceLabel(source: String) = when (source) {
+    "chat" -> "Chat"
+    "scheduled" -> "Scheduled tasks"
+    "workflow" -> "Workflows"
+    "draft" -> "AI drafting (agents & skills)"
+    else -> source.replaceFirstChar { it.uppercase() }
+}

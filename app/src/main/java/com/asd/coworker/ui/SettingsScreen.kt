@@ -389,6 +389,7 @@ private fun UsageCard(vm: SettingsViewModel) {
     val all by vm.usageAll.collectAsState(initial = UsageTotal(0, 0, 0))
     val month by vm.usageMonth.collectAsState(initial = UsageTotal(0, 0, 0))
     val byModel by vm.usageByModel.collectAsState(initial = emptyList())
+    val bySource by vm.usageByModelAndSource.collectAsState(initial = emptyList())
     var confirmReset by remember { mutableStateOf(false) }
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -406,16 +407,32 @@ private fun UsageCard(vm: SettingsViewModel) {
                 }
             }
             if (byModel.isNotEmpty()) {
-                Text("By model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                Text("By model and type of use", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                 byModel.forEach { m ->
-                    Row {
-                        Text("${m.model} (${m.provider})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        Text(usageLine(m.tokensIn, m.tokensOut).substringBefore(" ("), style = MaterialTheme.typography.bodySmall)
+                    val est = isEstimated(m.provider)
+                    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        Text("${m.model}", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${m.provider} · ${usageLine(m.tokensIn, m.tokensOut, est)} · ${m.turns} runs",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        bySource.filter { it.provider == m.provider && it.model == m.model }
+                            .sortedByDescending { it.tokensIn + it.tokensOut }
+                            .forEach { u ->
+                                Row(Modifier.padding(start = 12.dp, top = 2.dp)) {
+                                    Text(sourceLabel(u.source), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "${if (est) "≈" else ""}${fmtTokens(u.tokensIn + u.tokensOut)} · ${u.turns}×",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
                     }
                 }
             }
             Text(
-                "Counts come from each provider's reply. Gemini Nano runs on the phone and isn't counted.",
+                "Counts come from each provider's reply. ≈ marks estimates: Gemini Nano runs on the phone and doesn't report usage.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

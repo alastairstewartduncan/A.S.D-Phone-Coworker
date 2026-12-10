@@ -427,7 +427,7 @@ private fun ChatPane(
                     MessageBubble(m, vm)
                     usageMap[m.id]?.let { u ->
                         Text(
-                            "${u.model} · ${usageLine(u.tokensIn.toLong(), u.tokensOut.toLong())}",
+                            "${u.model} · ${usageLine(u.tokensIn.toLong(), u.tokensOut.toLong(), isEstimated(u.provider))}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.padding(start = 8.dp, top = 2.dp),

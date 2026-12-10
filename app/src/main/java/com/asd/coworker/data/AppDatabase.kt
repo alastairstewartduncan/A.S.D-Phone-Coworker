@@ -173,6 +173,9 @@ interface UsageDao {
     @Query("SELECT provider, model, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY provider, model ORDER BY SUM(tokensIn) + SUM(tokensOut) DESC")
     fun observeByModel(): Flow<List<ModelUsage>>
 
+    @Query("SELECT provider, model, source, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY provider, model, source")
+    fun observeByModelAndSource(): Flow<List<ModelSourceUsage>>
+
     @Query("SELECT projectId, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY projectId")
     fun observeByProject(): Flow<List<ProjectUsage>>
 
