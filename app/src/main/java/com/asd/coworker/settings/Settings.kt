@@ -227,6 +227,22 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    // ---- App updates ----
+    private val updateTokenKey = stringPreferencesKey("update_token")
+    private val updateCheckedKey = stringPreferencesKey("update_checked")
+
+    /** GitHub token that can read the private repo's releases (stored encrypted). */
+    suspend fun updateToken(): String =
+        context.dataStore.data.first()[updateTokenKey]?.let { runCatching { crypto.decrypt(it) }.getOrNull() }.orEmpty()
+
+    suspend fun setUpdateToken(token: String) {
+        val t = token.trim()
+        context.dataStore.edit { if (t.isEmpty()) it.remove(updateTokenKey) else it[updateTokenKey] = crypto.encrypt(t) }
+    }
+
+    suspend fun lastUpdateCheck(): Long = context.dataStore.data.first()[updateCheckedKey]?.toLongOrNull() ?: 0
+    suspend fun setLastUpdateCheck(at: Long) { context.dataStore.edit { it[updateCheckedKey] = at.toString() } }
+
     // ---- Daily nudges ----
     private val nudgeKey = stringPreferencesKey("nudges")
     private val nudgeTimeKey = stringPreferencesKey("nudge_time")

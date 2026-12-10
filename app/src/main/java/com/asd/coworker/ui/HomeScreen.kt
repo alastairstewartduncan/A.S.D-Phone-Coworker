@@ -259,6 +259,7 @@ private fun Hero(
                 }
                 IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings", tint = Color.White) }
             }
+            UpdatePill(onOpen = onSettings)
             Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier

@@ -39,6 +39,8 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: A.S.D Coworker build ${{ github.run_number }}
           body: |
+            What's new: ${{ github.event.head_commit.message }}
+
             Debug build from ${{ github.sha }}.
             Phone: install ASD-Coworker-N.apk on your Pixel (later builds install over it).
             Watch (optional): install ASD-Coworker-Watch-N.apk on your Pixel Watch with adb (see README).
