@@ -48,13 +48,13 @@ class NanoProvider : LlmProvider {
         if (model.checkStatus() != FeatureStatus.AVAILABLE) {
             throw IOException("Gemini Nano isn't ready. Open Settings → On-device (Gemini Nano) and tap Check / download.")
         }
-        // Photos from the latest message that has any (Nano's window is small, so at most 3, shrunk).
-        val images = request.messages.lastOrNull { it.images.isNotEmpty() }?.images.orEmpty().take(3).mapNotNull { toBitmap(it) }
+        // The first photo from the latest message that has any (this API version takes one image per request).
+        val images = request.messages.lastOrNull { it.images.isNotEmpty() }?.images.orEmpty().take(1).mapNotNull { toBitmap(it) }
         val response = try {
             if (images.isNotEmpty()) {
                 try {
                     model.generateContent(
-                        generateContentRequest(*images.map { ImagePart(it) }.toTypedArray(), TextPart(buildPrompt(request, imagesSent = true))) { }
+                        generateContentRequest(ImagePart(images.first()), TextPart(buildPrompt(request, imagesSent = true))) { }
                     )
                 } catch (e: Exception) {
                     // This phone's Nano may not take images: answer from the text instead.
