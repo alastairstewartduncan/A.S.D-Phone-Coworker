@@ -134,7 +134,7 @@ class LiveSpeech(
     // ---------- ML Kit GenAI speech ----------
 
     private suspend fun mlkit(
-        mode: com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions.Mode,
+        mode: Int,
         keepGoing: () -> Boolean, paused: () -> Boolean,
     ): Boolean {
         val options = com.google.mlkit.genai.speechrecognition.speechRecognizerOptions {

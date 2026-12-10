@@ -135,7 +135,7 @@ object OnDeviceTranscriber {
 
     private suspend fun transcribeWith(
         file: java.io.File,
-        mode: com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions.Mode,
+        mode: Int,
         onProgress: (String) -> Unit,
     ): String {
         val options = com.google.mlkit.genai.speechrecognition.speechRecognizerOptions {
