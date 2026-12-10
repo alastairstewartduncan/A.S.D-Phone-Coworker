@@ -26,6 +26,7 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk "ASD-Coworker-${{ github.run_number }}.apk"
+          cp wear/build/outputs/apk/debug/wear-debug.apk "ASD-Coworker-Watch-${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -37,5 +38,8 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: A.S.D Coworker build ${{ github.run_number }}
-          body: Debug build from ${{ github.sha }}. Install the APK on your Pixel; later builds install over it.
+          body: |
+            Debug build from ${{ github.sha }}.
+            Phone: install ASD-Coworker-N.apk on your Pixel (later builds install over it).
+            Watch (optional): install ASD-Coworker-Watch-N.apk on your Pixel Watch with adb (see README).
           files: ASD-Coworker-*.apk

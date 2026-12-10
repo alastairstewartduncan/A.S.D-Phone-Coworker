@@ -41,3 +41,16 @@ app/src/main/java/com/asd/coworker/
 ```
 
 Build locally: open in Android Studio, or `./gradlew assembleDebug` (JDK 17+).
+
+## Pixel Watch app (optional)
+
+Each release also has `ASD-Coworker-Watch-N.apk`. To install it on the watch:
+1. On the watch: Settings → Developer options → turn on ADB debugging and Wireless debugging (tap the build number 7 times to unlock Developer options).
+2. On a PC with Android platform tools: `adb pair <watch-ip>:<pair-port>` then `adb connect <watch-ip>:<port>`.
+3. `adb install ASD-Coworker-Watch-N.apk`
+
+The watch app talks to the phone app (ask by voice, today's focus, run workflows). Both must come from the same release build so their signatures match.
+
+## Home PC server
+
+See `pc-server/README.md` for an MCP server that gives the agent your PC's files, your apps' databases, Garmin data and Ollama over Tailscale.

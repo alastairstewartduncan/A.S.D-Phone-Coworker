@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "ASDCoworker"
 include(":app")
+include(":wear")
