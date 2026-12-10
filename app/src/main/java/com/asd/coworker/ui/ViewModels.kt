@@ -45,6 +45,8 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     val agents = app.db.agents().observeAll()
     val skills = app.db.skills().observeAll()
     val usageByProject = app.db.usage().observeByProject()
+    val workflows = app.db.workflows().observeAll()
+    val usageMonth = app.db.usage().observeTotalSince(com.asd.coworker.agent.monthStartMillis())
 
     fun create(name: String, instructions: String, agentId: Long?, skillIds: List<Long>) {
         viewModelScope.launch {
@@ -85,7 +87,20 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
     val speakReplies: StateFlow<Boolean> = _speak.asStateFlow()
     private var tts: TextToSpeech? = null
 
+    private val _starters = MutableStateFlow<List<String>>(emptyList())
+    val starters: StateFlow<List<String>> = _starters.asStateFlow()
+
+    suspend fun saveAsTemplate(title: String, description: String, emoji: String): String = try {
+        com.asd.coworker.templates.TemplateStore.saveFromProject(app, projectId, title, description, emoji)
+        "Saved \"$title\" to your templates"
+    } catch (e: Exception) {
+        "Couldn't save: ${e.message}"
+    }
+
     init {
+        viewModelScope.launch {
+            _starters.value = withContext(Dispatchers.IO) { com.asd.coworker.templates.TemplateStore.starters(app, projectId) }
+        }
         app.pendingDrafts.remove(projectId)?.let { d ->
             initialDraft = d.text
             _pending.value = d.attachments

@@ -23,6 +23,7 @@ class ProjectFiles(private val context: Context) {
         return root.walkTopDown()
             .filter { it.isFile }
             .map { it.relativeTo(root).path }
+            .filterNot { it.startsWith(".") }
             .sorted()
             .toList()
     }

@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.asd.coworker.ui.MeetingScreen
+import com.asd.coworker.ui.BrandTheme
+import com.asd.coworker.ui.TemplatesScreen
 import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -141,17 +143,7 @@ private fun LockScreen(onUnlock: () -> Unit) {
 }
 
 @Composable
-fun CoworkerTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val scheme = when {
-        Build.VERSION.SDK_INT >= 31 && dark -> dynamicDarkColorScheme(context)
-        Build.VERSION.SDK_INT >= 31 -> dynamicLightColorScheme(context)
-        dark -> darkColorScheme()
-        else -> lightColorScheme()
-    }
-    MaterialTheme(colorScheme = scheme, content = content)
-}
+fun CoworkerTheme(content: @Composable () -> Unit) = BrandTheme(content)
 
 @Composable
 private fun AppNav() {
@@ -178,6 +170,21 @@ private fun AppNav() {
                 onWorkflows = { nav.navigate("workflows") },
                 onAgents = { nav.navigate("agents") },
                 onNewChat = { scope.launch { nav.navigate("project/${app.newChat()}") } },
+                onTemplates = { nav.navigate("templates") },
+                onVoiceChat = { scope.launch { nav.navigate("project/${app.newChat()}?voice=true") } },
+                onRecordMeeting = {
+                    scope.launch {
+                        val id = app.newChat()
+                        nav.navigate("project/$id")
+                        nav.navigate("meeting/$id")
+                    }
+                },
+            )
+        }
+        composable("templates") {
+            TemplatesScreen(
+                onBack = { nav.popBackStack() },
+                onOpened = { id -> nav.navigate("project/$id") { popUpTo("projects") } },
             )
         }
         composable("agents") {

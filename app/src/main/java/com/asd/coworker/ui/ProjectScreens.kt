@@ -61,6 +61,9 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Mic
@@ -120,142 +123,6 @@ import com.asd.coworker.app
 import com.asd.coworker.data.MessageEntity
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
-
-@Composable
-fun ProjectsScreen(
-    onOpen: (Long) -> Unit,
-    onSettings: () -> Unit,
-    onSchedules: () -> Unit,
-    onWorkflows: () -> Unit,
-    onAgents: () -> Unit,
-    onNewChat: () -> Unit,
-    vm: ProjectsViewModel = viewModel(),
-) {
-    var showAllChats by remember { mutableStateOf(false) }
-    val projects by vm.projects.collectAsState(initial = emptyList())
-    val agents by vm.agents.collectAsState(initial = emptyList())
-    val skills by vm.skills.collectAsState(initial = emptyList())
-    val usageByProject by vm.usageByProject.collectAsState(initial = emptyList())
-    var showNew by remember { mutableStateOf(false) }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("A.S.D Coworker") },
-                actions = {
-                    IconButton(onClick = onAgents) { Icon(Icons.Outlined.SmartToy, "Agents & skills") }
-                    IconButton(onClick = onWorkflows) { Icon(Icons.Outlined.AccountTree, "Workflows") }
-                    IconButton(onClick = onSchedules) { Icon(Icons.Outlined.Schedule, "Scheduled tasks") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
-                },
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { onNewChat() },
-                icon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
-                text = { Text("New chat") },
-            )
-        },
-    ) { padding ->
-        val chats = projects.filter { it.kind == Project.KIND_CHAT }
-        val realProjects = projects.filter { it.kind != Project.KIND_CHAT }
-        LazyColumn(
-            Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Chats", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { onNewChat() }) { Text("+ Chat") }
-                }
-            }
-            if (chats.isEmpty()) {
-                item {
-                    Text(
-                        "Quick chats that aren't part of a project. Tap New chat, or use the Quick Settings tile.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            items(chats.take(if (showAllChats) chats.size else 5), key = { it.id }) { chat ->
-                ElevatedCard(onClick = { onOpen(chat.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                            usageByProject.firstOrNull { it.projectId == chat.id }?.let { u ->
-                                Text(usageLine(u.tokensIn, u.tokensOut), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-            if (chats.size > 5) {
-                item {
-                    TextButton(onClick = { showAllChats = !showAllChats }) {
-                        Text(if (showAllChats) "Show fewer" else "Show all ${chats.size} chats")
-                    }
-                }
-            }
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Projects", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { showNew = true }) { Text("+ Project") }
-                }
-            }
-            if (realProjects.isEmpty()) {
-                item {
-                    Text(
-                        "Projects keep chat, files, an agent and skills together. Add an API key in Settings to get started.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            items(realProjects, key = { it.id }) { project ->
-                ElevatedCard(onClick = { onOpen(project.id) }, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(project.name, style = MaterialTheme.typography.titleMedium)
-                        usageByProject.firstOrNull { it.projectId == project.id }?.let { u ->
-                            Text(
-                                usageLine(u.tokensIn, u.tokensOut) + " · ${u.turns} runs",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (project.instructions.isNotBlank()) {
-                            Text(
-                                project.instructions,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showNew) {
-        ProjectDialog(
-            title = "New project",
-            initial = null,
-            agents = agents,
-            skills = skills,
-            onDismiss = { showNew = false },
-            onSave = { name, instructions, agentId, skillIds ->
-                vm.create(name, instructions, agentId, skillIds)
-                showNew = false
-            },
-        )
-    }
-}
 
 @Composable
 fun ProjectDialog(
@@ -339,6 +206,9 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, sta
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val speaking by vm.speakReplies.collectAsState()
+    var savingTemplate by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val isChat = project?.kind == Project.KIND_CHAT
     val noun = if (isChat) "chat" else "project"
 
@@ -379,6 +249,11 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, sta
                                 leadingIcon = { Icon(Icons.Outlined.Mic, null) },
                                 onClick = { menuOpen = false; onRecord() },
                             )
+                            DropdownMenuItem(
+                                text = { Text("Save as template") },
+                                leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null) },
+                                onClick = { menuOpen = false; savingTemplate = true },
+                            )
                             DropdownMenuItem(text = { Text("Clear chat") }, onClick = { menuOpen = false; confirmClear = true })
                             DropdownMenuItem(text = { Text("Delete $noun") }, onClick = { menuOpen = false; confirmDelete = true })
                         }
@@ -417,6 +292,19 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, sta
             skills = skills,
             onDismiss = { editing = false },
             onSave = { name, instructions, agentId, skillIds -> vm.updateProject(name, instructions, agentId, skillIds); editing = false },
+        )
+    }
+    if (savingTemplate) {
+        SaveTemplateDialog(
+            projectName = project?.name.orEmpty(),
+            onSave = { title, description, emoji ->
+                savingTemplate = false
+                scope.launch {
+                    val msg = vm.saveAsTemplate(title, description, emoji)
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDismiss = { savingTemplate = false },
         )
     }
     if (confirmClear) {
@@ -491,6 +379,7 @@ private fun ChatPane(
     var capturing by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     val usageList by vm.usage.collectAsState(initial = emptyList())
+    val starters by vm.starters.collectAsState()
     val usageMap = remember(usageList) { usageList.associateBy { it.messageId } }
     val total = messages.size + if (busy) 1 else 0
     LaunchedEffect(total) {
@@ -518,14 +407,43 @@ private fun ChatPane(
         ) {
             if (messages.isEmpty() && !busy) {
                 item {
-                    Text(
-                        "Chat about tasks, or ask it to do things: \"set an alarm for 6:30\", \"what's on my calendar this week?\", " +
-                            "\"add dentist Friday 3pm\", \"open Spotify\", \"what's in this photo?\" (tap the camera), " +
-                            "\"make a skill for writing meeting minutes\".",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(8.dp),
-                    )
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AgentAvatar(64.dp)
+                        Text("How can I help?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Chat, plan, or ask me to act on your phone. Tap the camera for photos, files or a meeting.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        val suggestions = starters.ifEmpty {
+                            listOf(
+                                "What's on my calendar this week?",
+                                "Set an alarm for 6:30",
+                                "Make a skill for writing meeting minutes",
+                                "Build me a morning briefing workflow",
+                            )
+                        }
+                        suggestions.forEachIndexed { i, sText ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                                    .clickable { vm.send(sText) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(10.dp).background(Brand.gradient(i), CircleShape))
+                                Spacer(Modifier.width(10.dp))
+                                Text(sText, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
                 }
             }
             items(messages, key = { it.id }) { m ->
@@ -543,10 +461,12 @@ private fun ChatPane(
             }
             if (busy) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 8.dp)) {
+                        AgentAvatar()
                         Spacer(Modifier.width(10.dp))
-                        Text("Working…", style = MaterialTheme.typography.bodyMedium)
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(16.dp)) {
+                            Box(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) { TypingDots() }
+                        }
                     }
                 }
             }
@@ -679,27 +599,33 @@ private fun MessageBubble(m: MessageEntity, vm: ChatViewModel) {
                 }
             }
             if (m.text.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.widthIn(max = 320.dp),
+                Box(
+                    Modifier
+                        .widthIn(max = 320.dp)
+                        .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
+                        .background(Brand.cool),
                 ) {
-                    SelectionContainer { Text(m.text, Modifier.padding(12.dp)) }
+                    SelectionContainer { Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), color = Color.White) }
                 }
             }
         }
         "ASSISTANT" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (m.text.isNotBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.widthIn(max = 340.dp),
-                ) {
-                    SelectionContainer { MarkdownText(m.text, Modifier.padding(12.dp)) }
+                Row(verticalAlignment = Alignment.Top) {
+                    AgentAvatar()
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(6.dp, 20.dp, 20.dp, 20.dp),
+                        modifier = Modifier.widthIn(max = 330.dp),
+                    ) {
+                        SelectionContainer { MarkdownText(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) }
+                    }
                 }
             }
             m.toolCalls().forEach { call ->
                 AssistChip(
+                    modifier = Modifier.padding(start = 38.dp),
                     onClick = {},
                     label = { Text("${call.name} ${toolArgSummary(call.argumentsJson)}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(Icons.Outlined.Build, null, Modifier.size(16.dp)) },
