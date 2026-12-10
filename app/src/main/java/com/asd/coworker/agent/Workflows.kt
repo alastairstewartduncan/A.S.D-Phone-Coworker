@@ -129,6 +129,7 @@ class WorkflowRunner(private val app: CoworkerApp) {
                         ),
                         listOf(ChatMsg(Role.USER, prompt)),
                     ) { }
+                    app.runner.recordUsage(setup, workflow.projectId, "workflow")
                     toolCalls += result.toolCalls
                     tokensIn += result.tokensIn
                     tokensOut += result.tokensOut

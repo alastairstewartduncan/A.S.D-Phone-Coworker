@@ -39,6 +39,7 @@ class ProjectsViewModel(application: Application) : AndroidViewModel(application
     val projects = app.db.projects().observeAll()
     val agents = app.db.agents().observeAll()
     val skills = app.db.skills().observeAll()
+    val usageByProject = app.db.usage().observeByProject()
 
     fun create(name: String, instructions: String, agentId: Long?, skillIds: List<Long>) {
         viewModelScope.launch {
@@ -55,6 +56,8 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
     val agents = app.db.agents().observeAll()
     val skills = app.db.skills().observeAll()
     val approvals = Approvals()
+    val usage = app.db.usage().observeForProject(projectId)
+    val usageTotal = app.db.usage().observeProjectTotal(projectId)
 
     /** Photos/videos waiting to be sent with the next message (project-relative paths). */
     private val _pending = MutableStateFlow<List<String>>(emptyList())
@@ -208,6 +211,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     val toolSpecs: List<ToolSpec> = allToolSpecs(app)
+    val usageAll = app.db.usage().observeTotalSince(0L)
+    val usageMonth = app.db.usage().observeTotalSince(
+        java.time.LocalDate.now().withDayOfMonth(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    )
+    val usageByModel = app.db.usage().observeByModel()
+
+    fun resetUsage() {
+        viewModelScope.launch {
+            app.db.usage().clear()
+            _state.update { it.copy(message = "Usage counters reset") }
+        }
+    }
 
     fun setToolAccess(tool: String, access: ToolAccess) {
         viewModelScope.launch {

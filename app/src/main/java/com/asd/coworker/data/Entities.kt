@@ -108,3 +108,25 @@ data class Workflow(
     val onWidget: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
 )
+
+/** Tokens used by one agent run (a chat turn, scheduled run, workflow step, draft…). */
+@Entity(tableName = "token_usage", indices = [Index("projectId")])
+data class UsageRecord(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long?,
+    /** chat, scheduled, workflow, draft */
+    val source: String,
+    val provider: String,
+    val model: String,
+    val tokensIn: Int,
+    val tokensOut: Int,
+    /** Last chat message of the turn, so the chat can show usage under it. */
+    val messageId: Long? = null,
+    val at: Long = System.currentTimeMillis(),
+)
+
+data class UsageTotal(val tokensIn: Long, val tokensOut: Long, val turns: Int)
+
+data class ModelUsage(val provider: String, val model: String, val tokensIn: Long, val tokensOut: Long, val turns: Int)
+
+data class ProjectUsage(val projectId: Long?, val tokensIn: Long, val tokensOut: Long, val turns: Int)

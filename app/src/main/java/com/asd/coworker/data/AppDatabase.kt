@@ -156,6 +156,45 @@ interface SkillDao {
     suspend fun delete(id: Long)
 }
 
+@Dao
+interface UsageDao {
+    @Insert
+    suspend fun insert(record: UsageRecord): Long
+
+    @Query("SELECT * FROM token_usage WHERE projectId = :projectId AND messageId IS NOT NULL")
+    fun observeForProject(projectId: Long): Flow<List<UsageRecord>>
+
+    @Query("SELECT COALESCE(SUM(tokensIn), 0) AS tokensIn, COALESCE(SUM(tokensOut), 0) AS tokensOut, COUNT(*) AS turns FROM token_usage WHERE projectId = :projectId")
+    fun observeProjectTotal(projectId: Long): Flow<UsageTotal>
+
+    @Query("SELECT COALESCE(SUM(tokensIn), 0) AS tokensIn, COALESCE(SUM(tokensOut), 0) AS tokensOut, COUNT(*) AS turns FROM token_usage WHERE at >= :since")
+    fun observeTotalSince(since: Long): Flow<UsageTotal>
+
+    @Query("SELECT provider, model, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY provider, model ORDER BY SUM(tokensIn) + SUM(tokensOut) DESC")
+    fun observeByModel(): Flow<List<ModelUsage>>
+
+    @Query("SELECT projectId, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY projectId")
+    fun observeByProject(): Flow<List<ProjectUsage>>
+
+    @Query("DELETE FROM token_usage")
+    suspend fun clear()
+
+    @Query("DELETE FROM token_usage WHERE projectId = :projectId")
+    suspend fun clearProject(projectId: Long)
+}
+
+/** v3 → v4: token usage log. */
+private val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `token_usage` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`projectId` INTEGER, `source` TEXT NOT NULL, `provider` TEXT NOT NULL, `model` TEXT NOT NULL, " +
+                "`tokensIn` INTEGER NOT NULL, `tokensOut` INTEGER NOT NULL, `messageId` INTEGER, `at` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_token_usage_projectId` ON `token_usage` (`projectId`)")
+    }
+}
+
 /** v2 → v3: agents and skills, and links from projects to them. */
 private val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -191,9 +230,9 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
 @Database(
     entities = [
         Project::class, MessageEntity::class, Schedule::class, RunLog::class, Workflow::class,
-        AgentProfile::class, Skill::class,
+        AgentProfile::class, Skill::class, UsageRecord::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -204,11 +243,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun workflows(): WorkflowDao
     abstract fun agents(): AgentDao
     abstract fun skills(): SkillDao
+    abstract fun usage(): UsageDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "coworker.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

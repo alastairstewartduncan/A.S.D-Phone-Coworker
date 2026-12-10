@@ -20,6 +20,7 @@ import com.asd.coworker.data.Project
 import com.asd.coworker.data.RunLog
 import com.asd.coworker.data.Schedule
 import com.asd.coworker.data.Skill
+import com.asd.coworker.data.UsageRecord
 import com.asd.coworker.data.decodeIds
 import com.asd.coworker.data.decodeMap
 import com.asd.coworker.settings.ApiStyle
@@ -29,6 +30,7 @@ import com.asd.coworker.settings.ProviderKind
 import com.asd.coworker.settings.ToolAccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.ZonedDateTime
@@ -37,6 +39,16 @@ import java.util.Date
 import java.util.Locale
 
 data class AgentResult(val finalText: String, val toolCalls: Int, val tokensIn: Int, val tokensOut: Int)
+
+/** Running token total for one agent setup; survives errors part-way through a run. */
+class TokenCounter {
+    @Volatile var tokensIn = 0
+    @Volatile var tokensOut = 0
+    fun add(inTokens: Int, outTokens: Int) {
+        tokensIn += inTokens
+        tokensOut += outTokens
+    }
+}
 
 /** Asks the user whether a tool call may go ahead. */
 typealias Approver = suspend (ToolCall) -> Boolean
@@ -50,6 +62,7 @@ class Agent(
     /** Tools that need the user's OK before each use. */
     private val askFirst: Set<String> = emptySet(),
     private val approve: Approver = { false },
+    private val counter: TokenCounter = TokenCounter(),
 ) {
     suspend fun run(
         system: String,
@@ -66,6 +79,7 @@ class Agent(
             val response = provider.complete(LlmRequest(model, system, convo, tools.map { it.spec }))
             tokensIn += response.inputTokens
             tokensOut += response.outputTokens
+            counter.add(response.inputTokens, response.outputTokens)
 
             val assistant = ChatMsg(Role.ASSISTANT, response.text, response.toolCalls)
             convo += assistant
@@ -103,6 +117,7 @@ class AgentSetup(
     val profile: AgentProfile?,
     val skills: List<Skill>,
     val onDevice: Boolean,
+    val counter: TokenCounter,
 )
 
 /** Builds agents from settings, agent profiles and skills, and runs them for chat and scheduled tasks. */
@@ -154,11 +169,12 @@ class AgentRunner(private val app: CoworkerApp) {
         val skillIds = (decodeIds(project?.skillIds) + decodeIds(profile?.skillIds)).distinct()
         val skills = if (skillIds.isEmpty()) emptyList() else app.db.skills().byIds(skillIds)
 
+        val counter = TokenCounter()
         val vision: suspend (List<ImageData>, String) -> String = { images, question ->
             if (onDevice) "The on-device model can't view images. Switch the Chat model (or this agent's model) to Claude, OpenAI or Gemini."
             else provider.complete(
                 LlmRequest(jobModel.model, "Look carefully at the images and answer.", listOf(ChatMsg(Role.USER, question, images = images)), emptyList())
-            ).text
+            ).also { counter.add(it.inputTokens, it.outputTokens) }.text
         }
 
         // Phone, media, workflow and builder tools need the app on screen, so only chat gets them.
@@ -181,8 +197,24 @@ class AgentRunner(private val app: CoworkerApp) {
             maxSteps = if (onDevice) 6 else 15,
             askFirst = askFirst,
             approve = approve,
+            counter = counter,
         )
-        return AgentSetup(agent, jobModel, profile, skills, onDevice)
+        return AgentSetup(agent, jobModel, profile, skills, onDevice, counter)
+    }
+
+    /** Saves what a run used so the chat, project and Settings can show it. */
+    internal suspend fun recordUsage(setup: AgentSetup, projectId: Long?, source: String, messageId: Long? = null) {
+        app.db.usage().insert(
+            UsageRecord(
+                projectId = projectId,
+                source = source,
+                provider = setup.jobModel.provider.label,
+                model = setup.jobModel.model,
+                tokensIn = setup.counter.tokensIn,
+                tokensOut = setup.counter.tokensOut,
+                messageId = messageId,
+            )
+        )
     }
 
     internal fun systemPrompt(project: Project, setup: AgentSetup, extra: String = ""): String = buildString {
@@ -227,7 +259,14 @@ class AgentRunner(private val app: CoworkerApp) {
     suspend fun complete(system: String, user: String): String {
         val jobModel = resolveModel(Job.CHAT, null)
         val provider = providerFor(jobModel, Job.CHAT)
-        return provider.complete(LlmRequest(jobModel.model, system, listOf(ChatMsg(Role.USER, user)), emptyList(), maxTokens = 4096)).text
+        val response = provider.complete(LlmRequest(jobModel.model, system, listOf(ChatMsg(Role.USER, user)), emptyList(), maxTokens = 4096))
+        app.db.usage().insert(
+            UsageRecord(
+                projectId = null, source = "draft", provider = jobModel.provider.label, model = jobModel.model,
+                tokensIn = response.inputTokens, tokensOut = response.outputTokens,
+            )
+        )
+        return response.text
     }
 
     /** Keep the recent conversation, always starting at a user message so tool pairs stay intact. */
@@ -262,8 +301,13 @@ class AgentRunner(private val app: CoworkerApp) {
         app.db.messages().insert(ChatMsg(Role.USER, userText, attachments = attachments).toEntity(projectId))
         val setup = agentFor(Job.CHAT, projectId, approve)
         val history = withImages(projectId, trimHistory(app.db.messages().list(projectId).map { it.toChatMsg() }))
-        setup.agent.run(systemPrompt(project, setup), history) { message ->
-            app.db.messages().insert(message.toEntity(projectId))
+        var lastMessageId: Long? = null
+        try {
+            setup.agent.run(systemPrompt(project, setup), history) { message ->
+                lastMessageId = app.db.messages().insert(message.toEntity(projectId))
+            }
+        } finally {
+            withContext(NonCancellable) { recordUsage(setup, projectId, "chat", lastMessageId) }
         }
     }
 
@@ -276,7 +320,7 @@ class AgentRunner(private val app: CoworkerApp) {
             // Nobody is there to approve, so "Ask first" tools are declined automatically.
             val setup = agentFor(Job.SCHEDULED, project.id) { false }
             modelLabel = "${setup.jobModel.provider.label} · ${setup.jobModel.model}"
-            val result = setup.agent.run(
+            val result = try { setup.agent.run(
                 systemPrompt(
                     project,
                     setup,
@@ -285,7 +329,7 @@ class AgentRunner(private val app: CoworkerApp) {
                         "(2–4 sentences) suitable for a phone notification.",
                 ),
                 listOf(ChatMsg(Role.USER, schedule.prompt)),
-            ) { }
+            ) { } } finally { withContext(NonCancellable) { recordUsage(setup, project.id, "scheduled") } }
             val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.UK).format(Date(started))
             val safeName = schedule.name.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().replace(' ', '-').ifBlank { "task" }
             app.files.write(

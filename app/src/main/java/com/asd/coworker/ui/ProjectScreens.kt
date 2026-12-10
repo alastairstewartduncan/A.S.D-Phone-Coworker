@@ -26,6 +26,7 @@ import com.asd.coworker.data.AgentProfile
 import com.asd.coworker.data.Media
 import com.asd.coworker.data.Project
 import com.asd.coworker.data.Skill
+import com.asd.coworker.data.UsageTotal
 import com.asd.coworker.data.decodeIds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,6 +126,7 @@ fun ProjectsScreen(
     val projects by vm.projects.collectAsState(initial = emptyList())
     val agents by vm.agents.collectAsState(initial = emptyList())
     val skills by vm.skills.collectAsState(initial = emptyList())
+    val usageByProject by vm.usageByProject.collectAsState(initial = emptyList())
     var showNew by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -166,6 +168,13 @@ fun ProjectsScreen(
                     ElevatedCard(onClick = { onOpen(project.id) }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Text(project.name, style = MaterialTheme.typography.titleMedium)
+                            usageByProject.firstOrNull { it.projectId == project.id }?.let { u ->
+                                Text(
+                                    usageLine(u.tokensIn, u.tokensOut) + " · ${u.turns} runs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             if (project.instructions.isNotBlank()) {
                                 Text(
                                     project.instructions,
@@ -270,6 +279,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
     val skills by vm.skills.collectAsState(initial = emptyList())
     val pending by vm.pending.collectAsState()
     val approval by vm.approvals.pending.collectAsState()
+    val usageTotal by vm.usageTotal.collectAsState(initial = UsageTotal(0, 0, 0))
     approval?.let { ApprovalDialog(it, onAnswer = { ok -> vm.approvals.answer(ok) }) }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -286,9 +296,10 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
                         Text(project?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val agentName = agents.firstOrNull { it.id == project?.agentId }?.name
                         val skillCount = decodeIds(project?.skillIds).size
-                        if (agentName != null || skillCount > 0) {
+                        val tokens = (usageTotal.tokensIn + usageTotal.tokensOut).takeIf { it > 0 }?.let { "${fmtTokens(it)} tokens" }
+                        if (agentName != null || skillCount > 0 || tokens != null) {
                             Text(
-                                listOfNotNull(agentName, if (skillCount > 0) "$skillCount skills" else null).joinToString(" · "),
+                                listOfNotNull(agentName, if (skillCount > 0) "$skillCount skills" else null, tokens).joinToString(" · "),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -373,6 +384,8 @@ private fun ChatPane(
     var attachMenu by remember { mutableStateOf(false) }
     var capturing by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
+    val usageList by vm.usage.collectAsState(initial = emptyList())
+    val usageMap = remember(usageList) { usageList.associateBy { it.messageId } }
     val total = messages.size + if (busy) 1 else 0
     LaunchedEffect(total) {
         if (total > 0) listState.animateScrollToItem(total - 1)
@@ -409,7 +422,19 @@ private fun ChatPane(
                     )
                 }
             }
-            items(messages, key = { it.id }) { MessageBubble(it, vm) }
+            items(messages, key = { it.id }) { m ->
+                Column(Modifier.fillMaxWidth()) {
+                    MessageBubble(m, vm)
+                    usageMap[m.id]?.let { u ->
+                        Text(
+                            "${u.model} · ${usageLine(u.tokensIn.toLong(), u.tokensOut.toLong())}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(start = 8.dp, top = 2.dp),
+                        )
+                    }
+                }
+            }
             if (busy) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {

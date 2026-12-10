@@ -37,6 +37,7 @@ class CoworkerApp : Application() {
         db.workflows().deleteForProject(projectId)
         WorkflowWidget.refresh(this)
         db.messages().clear(projectId)
+        db.usage().clearProject(projectId)
         db.projects().delete(projectId)
         files.deleteProject(projectId)
     }

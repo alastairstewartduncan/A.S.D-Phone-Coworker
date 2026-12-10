@@ -6,6 +6,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import com.asd.coworker.settings.ToolAccess
+import com.asd.coworker.data.UsageTotal
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -95,6 +96,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item { UsageCard(vm) }
             item {
                 Text("Model for each job", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -379,5 +381,49 @@ fun ToolAccessRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UsageCard(vm: SettingsViewModel) {
+    val all by vm.usageAll.collectAsState(initial = UsageTotal(0, 0, 0))
+    val month by vm.usageMonth.collectAsState(initial = UsageTotal(0, 0, 0))
+    val byModel by vm.usageByModel.collectAsState(initial = emptyList())
+    var confirmReset by remember { mutableStateOf(false) }
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Token usage", style = MaterialTheme.typography.titleMedium)
+            Row {
+                Column(Modifier.weight(1f)) {
+                    Text("This month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(fmtTokens(month.tokensIn + month.tokensOut), style = MaterialTheme.typography.headlineSmall)
+                    Text("${fmtTokens(month.tokensIn)} in · ${fmtTokens(month.tokensOut)} out", style = MaterialTheme.typography.labelSmall)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("All time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(fmtTokens(all.tokensIn + all.tokensOut), style = MaterialTheme.typography.headlineSmall)
+                    Text("${all.turns} runs", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (byModel.isNotEmpty()) {
+                Text("By model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                byModel.forEach { m ->
+                    Row {
+                        Text("${m.model} (${m.provider})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(usageLine(m.tokensIn, m.tokensOut).substringBefore(" ("), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Text(
+                "Counts come from each provider's reply. Gemini Nano runs on the phone and isn't counted.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = { confirmReset = true }, modifier = Modifier.align(Alignment.End)) { Text("Reset counters") }
+        }
+    }
+    if (confirmReset) {
+        ConfirmDialog("Reset token counters?", "All usage totals go back to zero. Chats and files aren't affected.", "Reset",
+            onConfirm = { vm.resetUsage(); confirmReset = false }, onDismiss = { confirmReset = false })
     }
 }
