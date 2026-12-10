@@ -20,6 +20,9 @@ interface ProjectDao {
     @Query("SELECT * FROM projects WHERE id = :id")
     fun observe(id: Long): Flow<Project?>
 
+    @Query("SELECT * FROM projects ORDER BY name")
+    suspend fun all(): List<Project>
+
     @Query("SELECT * FROM projects WHERE id = :id")
     suspend fun get(id: Long): Project?
 
@@ -173,6 +176,12 @@ interface UsageDao {
     @Query("SELECT provider, model, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY provider, model ORDER BY SUM(tokensIn) + SUM(tokensOut) DESC")
     fun observeByModel(): Flow<List<ModelUsage>>
 
+    @Query("SELECT provider, model, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage WHERE at >= :since GROUP BY provider, model")
+    suspend fun byModelSince(since: Long): List<ModelUsage>
+
+    @Query("SELECT provider, model, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage WHERE at >= :since GROUP BY provider, model")
+    fun observeByModelSince(since: Long): Flow<List<ModelUsage>>
+
     @Query("SELECT provider, model, source, SUM(tokensIn) AS tokensIn, SUM(tokensOut) AS tokensOut, COUNT(*) AS turns FROM token_usage GROUP BY provider, model, source")
     fun observeByModelAndSource(): Flow<List<ModelSourceUsage>>
 
@@ -184,6 +193,67 @@ interface UsageDao {
 
     @Query("DELETE FROM token_usage WHERE projectId = :projectId")
     suspend fun clearProject(projectId: Long)
+}
+
+@Dao
+interface McpDao {
+    @Query("SELECT * FROM mcp_servers ORDER BY name")
+    fun observeAll(): Flow<List<McpServer>>
+
+    @Query("SELECT * FROM mcp_servers WHERE enabled = 1")
+    suspend fun enabled(): List<McpServer>
+
+    @Insert
+    suspend fun insert(server: McpServer): Long
+
+    @Update
+    suspend fun update(server: McpServer)
+
+    @Query("DELETE FROM mcp_servers WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface TriggerDao {
+    @Query("SELECT * FROM triggers")
+    fun observeAll(): Flow<List<Trigger>>
+
+    @Query("SELECT * FROM triggers WHERE enabled = 1")
+    suspend fun enabled(): List<Trigger>
+
+    @Query("SELECT * FROM triggers WHERE id = :id")
+    suspend fun get(id: Long): Trigger?
+
+    @Insert
+    suspend fun insert(trigger: Trigger): Long
+
+    @Update
+    suspend fun update(trigger: Trigger)
+
+    @Query("DELETE FROM triggers WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT id FROM triggers")
+    suspend fun forAllIds(): List<Long>
+
+    @Query("SELECT * FROM triggers WHERE workflowId = :workflowId")
+    suspend fun forWorkflow(workflowId: Long): List<Trigger>
+}
+
+/** v4 → v5: standalone chats, MCP servers and workflow triggers. */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `projects` ADD COLUMN `kind` TEXT NOT NULL DEFAULT 'project'")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `mcp_servers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+                "`url` TEXT NOT NULL, `auth` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `askFirst` INTEGER NOT NULL)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `triggers` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `workflowId` INTEGER NOT NULL, " +
+                "`type` TEXT NOT NULL, `config` TEXT NOT NULL, `autoRun` INTEGER NOT NULL, `enabled` INTEGER NOT NULL, `lastFired` INTEGER)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_triggers_workflowId` ON `triggers` (`workflowId`)")
+    }
 }
 
 /** v3 → v4: token usage log. */
@@ -233,9 +303,9 @@ private val MIGRATION_1_2 = object : Migration(1, 2) {
 @Database(
     entities = [
         Project::class, MessageEntity::class, Schedule::class, RunLog::class, Workflow::class,
-        AgentProfile::class, Skill::class, UsageRecord::class,
+        AgentProfile::class, Skill::class, UsageRecord::class, McpServer::class, Trigger::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -247,11 +317,13 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun agents(): AgentDao
     abstract fun skills(): SkillDao
     abstract fun usage(): UsageDao
+    abstract fun mcp(): McpDao
+    abstract fun triggers(): TriggerDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "coworker.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

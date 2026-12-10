@@ -15,7 +15,15 @@ data class Project(
     val agentId: Long? = null,
     /** JSON list of skill ids attached to the project. */
     val skillIds: String = "[]",
-)
+    /** "project" or "chat" (a standalone chat shown under Chats). */
+    val kind: String = KIND_PROJECT,
+) {
+    companion object {
+        const val KIND_PROJECT = "project"
+        const val KIND_CHAT = "chat"
+        const val NEW_CHAT_NAME = "New chat"
+    }
+}
 
 /** A reusable agent: persona/instructions, optional model, its skills and tool permissions. */
 @Entity(tableName = "agents")
@@ -139,3 +147,31 @@ data class ModelSourceUsage(
 )
 
 data class ProjectUsage(val projectId: Long?, val tokensIn: Long, val tokensOut: Long, val turns: Int)
+
+/** A remote MCP server (Streamable HTTP). */
+@Entity(tableName = "mcp_servers")
+data class McpServer(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val url: String,
+    /** "Bearer xyz" style value for the Authorization header, or "Header-Name: value". */
+    val auth: String = "",
+    val enabled: Boolean = true,
+    /** Ask before each tool call from this server unless tool access says otherwise. */
+    val askFirst: Boolean = true,
+)
+
+/** Something that starts a workflow: a place, charging, Wi-Fi, a notification or a link/NFC tag. */
+@Entity(tableName = "triggers", indices = [Index("workflowId")])
+data class Trigger(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val workflowId: Long,
+    /** ARRIVE, LEAVE, CHARGING, WIFI, NOTIFICATION, LINK */
+    val type: String,
+    /** JSON map of settings: lat, lng, radius, label, app, contains, cooldown */
+    val config: String = "{}",
+    /** true: run in the background; false: show a notification to tap. */
+    val autoRun: Boolean = false,
+    val enabled: Boolean = true,
+    val lastFired: Long? = null,
+)

@@ -23,9 +23,14 @@ import com.asd.coworker.settings.ProviderKind
 import com.asd.coworker.settings.ProviderSettings
 import com.asd.coworker.settings.ToolAccess
 import com.asd.coworker.agent.allToolSpecs
+import com.asd.coworker.agent.testMcpServer
+import com.asd.coworker.data.Backup
+import com.asd.coworker.data.McpServer
 import com.asd.coworker.ai.ToolSpec
 import com.asd.coworker.work.ScheduleManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import android.speech.tts.TextToSpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -70,18 +75,76 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
     private val _files = MutableStateFlow<List<String>>(emptyList())
     val files: StateFlow<List<String>> = _files.asStateFlow()
 
+    private var job: Job? = null
+
+    /** Text waiting in the message box (from the share sheet), taken once. */
+    var initialDraft: String = ""
+        private set
+
+    private val _speak = MutableStateFlow(false)
+    val speakReplies: StateFlow<Boolean> = _speak.asStateFlow()
+    private var tts: TextToSpeech? = null
+
+    init {
+        app.pendingDrafts.remove(projectId)?.let { d ->
+            initialDraft = d.text
+            _pending.value = d.attachments
+        }
+        app.pendingPrompts.remove(projectId)?.let { send(it) }
+    }
+
+    fun toggleSpeak() {
+        _speak.value = !_speak.value
+        if (!_speak.value) tts?.stop()
+    }
+
+    fun speak(text: String) {
+        val clean = text.replace(Regex("[*#`|_>]"), " ").trim()
+        if (clean.isEmpty()) return
+        val engine = tts
+        if (engine == null) {
+            tts = TextToSpeech(app) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale.UK
+                    tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "reply")
+                }
+            }
+        } else {
+            engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "reply")
+        }
+    }
+
+    fun stop() {
+        job?.cancel()
+        tts?.stop()
+    }
+
+    override fun onCleared() {
+        tts?.shutdown()
+        super.onCleared()
+    }
+
     fun send(text: String) {
         if (_busy.value) return
         val attachments = _pending.value
         if (text.isBlank() && attachments.isEmpty()) return
         _pending.value = emptyList()
-        viewModelScope.launch {
+        job = viewModelScope.launch {
             _busy.value = true
             _error.value = null
             try {
+                // Standalone chats take their name from the first message.
+                app.db.projects().get(projectId)?.let { p ->
+                    if (p.kind == Project.KIND_CHAT && p.name == Project.NEW_CHAT_NAME && text.isNotBlank()) {
+                        app.db.projects().update(p.copy(name = text.lineSequence().first().take(40)))
+                    }
+                }
                 app.runner.chat(projectId, text, attachments, approvals::request)
+                if (_speak.value) {
+                    app.db.messages().list(projectId).lastOrNull { it.role == "ASSISTANT" && it.text.isNotBlank() }?.let { speak(it.text) }
+                }
             } catch (e: CancellationException) {
-                throw e
+                _error.value = "Stopped."
             } catch (e: Exception) {
                 _error.value = e.message ?: e.toString()
             } finally {
@@ -168,6 +231,39 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
         }
     }
 
+    /** Attaches any file: PDFs and images go to media/ (the AI can see them), others to imports/. */
+    fun attachFiles(uris: List<Uri>) {
+        viewModelScope.launch {
+            val notes = mutableListOf<String>()
+            val media = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                        val name = app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                            if (c.moveToFirst()) c.getString(0) else null
+                        }?.replace('/', '_') ?: "file_${System.currentTimeMillis()}"
+                        val bytes = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+                        val visual = Media.isImage(name) || Media.isVideo(name) || Media.isPdf(name)
+                        val path = (if (visual) "media/" else "imports/") + name
+                        app.files.writeBytes(projectId, path, bytes)
+                        if (visual) path else { notes += path; null }
+                    }.getOrNull()
+                }
+            }
+            _pending.value = _pending.value + media
+            if (notes.isNotEmpty()) {
+                initialDraft = "Attached file(s) saved to: ${notes.joinToString()}. "
+                _draftPush.value = initialDraft
+            }
+        }
+    }
+
+    /** Pushes text into the message box (attached file notes). */
+    private val _draftPush = MutableStateFlow<String?>(null)
+    val draftPush: StateFlow<String?> = _draftPush.asStateFlow()
+    fun draftConsumed() {
+        _draftPush.value = null
+    }
+
     fun removePending(path: String) {
         _pending.value = _pending.value - path
     }
@@ -195,6 +291,11 @@ data class SettingsState(
     val nanoStatus: String? = null,
     val nanoBusy: Boolean = false,
     val toolAccess: Map<String, ToolAccess> = emptyMap(),
+    val memory: List<String> = emptyList(),
+    val prices: Map<String, Pair<Double, Double>> = emptyMap(),
+    val budget: Double? = null,
+    val transcription: JobModel? = null,
+    val lock: Boolean = false,
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -205,7 +306,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch {
             _state.update {
-                it.copy(providers = app.settings.allProviders(), jobs = app.settings.allJobs(), toolAccess = app.settings.toolAccess())
+                it.copy(
+                    providers = app.settings.allProviders(), jobs = app.settings.allJobs(), toolAccess = app.settings.toolAccess(),
+                    memory = app.settings.memory(), prices = app.settings.prices(), budget = app.settings.budget(),
+                    transcription = app.settings.transcription(), lock = app.lockEnabled,
+                )
             }
         }
     }
@@ -217,6 +322,86 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     )
     val usageByModel = app.db.usage().observeByModel()
     val usageByModelAndSource = app.db.usage().observeByModelAndSource()
+    val usageMonthByModel = app.db.usage().observeByModelSince(com.asd.coworker.agent.monthStartMillis())
+
+    // ---- Memory ----
+    fun addMemory(fact: String) {
+        viewModelScope.launch {
+            app.settings.setMemory(app.settings.memory() + fact.trim())
+            _state.update { it.copy(memory = app.settings.memory()) }
+        }
+    }
+
+    fun removeMemory(fact: String) {
+        viewModelScope.launch {
+            app.settings.setMemory(app.settings.memory() - fact)
+            _state.update { it.copy(memory = app.settings.memory()) }
+        }
+    }
+
+    // ---- Costs ----
+    fun setPrice(model: String, inPerM: Double?, outPerM: Double?) {
+        viewModelScope.launch {
+            app.settings.setPrice(model, inPerM, outPerM)
+            _state.update { it.copy(prices = app.settings.prices()) }
+        }
+    }
+
+    fun setBudget(value: Double?) {
+        viewModelScope.launch {
+            app.settings.setBudget(value)
+            _state.update { it.copy(budget = app.settings.budget(), message = if (value == null) "Budget removed" else "Budget saved") }
+        }
+    }
+
+    // ---- Transcription ----
+    fun setTranscription(jobModel: JobModel) {
+        viewModelScope.launch {
+            app.settings.setTranscription(jobModel)
+            _state.update { it.copy(transcription = jobModel, message = "Transcription: ${jobModel.model}") }
+        }
+    }
+
+    // ---- App lock ----
+    fun setLock(enabled: Boolean) {
+        app.lockEnabled = enabled
+        app.lastUnlock = System.currentTimeMillis()
+        _state.update { it.copy(lock = enabled) }
+    }
+
+    // ---- MCP servers ----
+    val mcpServers = app.db.mcp().observeAll()
+
+    fun saveServer(server: McpServer) {
+        viewModelScope.launch { if (server.id == 0L) app.db.mcp().insert(server) else app.db.mcp().update(server) }
+    }
+
+    fun deleteServer(server: McpServer) {
+        viewModelScope.launch { app.db.mcp().delete(server.id) }
+    }
+
+    suspend fun testServer(server: McpServer): String = try {
+        val tools = testMcpServer(server)
+        "Connected: ${tools.size} tools" + if (tools.isNotEmpty()) " (${tools.take(6).joinToString()}${if (tools.size > 6) "…" else ""})" else ""
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        "Failed: ${e.message}"
+    }
+
+    // ---- Backup ----
+    suspend fun backup(uri: Uri): String = try {
+        "Backed up ${Backup.export(app, uri)} files"
+    } catch (e: Exception) {
+        "Backup failed: ${e.message}"
+    }
+
+    suspend fun restore(uri: Uri): String = try {
+        Backup.restore(app, uri)
+        "Restored"
+    } catch (e: Exception) {
+        "Restore failed: ${e.message}"
+    }
 
     fun resetUsage() {
         viewModelScope.launch {

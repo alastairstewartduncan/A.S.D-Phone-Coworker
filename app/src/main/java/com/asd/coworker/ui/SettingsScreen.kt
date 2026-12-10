@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.asd.coworker.settings.ToolAccess
 import com.asd.coworker.data.UsageTotal
+import com.asd.coworker.agent.costGbp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
@@ -96,7 +97,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { UsageCard(vm) }
+            item { UsageCard(vm, state) }
             item {
                 Text("Model for each job", style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -119,6 +120,9 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     )
                 }
             }
+            item { MemoryCard(state, vm) }
+            item { TranscriptionCard(state, vm) }
+            item { McpCard(vm) }
             item { PhoneAccessCard() }
             item {
                 Text("Tool access", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
@@ -154,6 +158,8 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
                     if (saved != null) ProviderCard(saved, onSave = { vm.saveProvider(it) })
                 }
             }
+            item { BackupCard(vm) }
+            item { LockCard(state, vm) }
         }
     }
 }
@@ -385,12 +391,14 @@ fun ToolAccessRow(
 }
 
 @Composable
-private fun UsageCard(vm: SettingsViewModel) {
+private fun UsageCard(vm: SettingsViewModel, state: SettingsState) {
     val all by vm.usageAll.collectAsState(initial = UsageTotal(0, 0, 0))
     val month by vm.usageMonth.collectAsState(initial = UsageTotal(0, 0, 0))
     val byModel by vm.usageByModel.collectAsState(initial = emptyList())
     val bySource by vm.usageByModelAndSource.collectAsState(initial = emptyList())
+    val monthByModel by vm.usageMonthByModel.collectAsState(initial = emptyList())
     var confirmReset by remember { mutableStateOf(false) }
+    var pricing by remember { mutableStateOf<String?>(null) }
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Token usage", style = MaterialTheme.typography.titleMedium)
@@ -417,6 +425,17 @@ private fun UsageCard(vm: SettingsViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (!est) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val cost = costGbp(state.prices, m.model, m.tokensIn, m.tokensOut)
+                                Text(
+                                    cost?.let { "Cost so far £%.2f".format(it) } ?: "No price set",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { pricing = m.model }) { Text(if (cost == null) "Set price" else "Edit price") }
+                            }
+                        }
                         bySource.filter { it.provider == m.provider && it.model == m.model }
                             .sortedByDescending { it.tokensIn + it.tokensOut }
                             .forEach { u ->
@@ -431,6 +450,15 @@ private fun UsageCard(vm: SettingsViewModel) {
                     }
                 }
             }
+            val monthCost = monthByModel.sumOf { costGbp(state.prices, it.model, it.tokensIn, it.tokensOut) ?: 0.0 }
+            if (state.prices.isNotEmpty()) {
+                Text(
+                    "This month: £%.2f".format(monthCost) + (state.budget?.let { " of £%.2f budget".format(it) } ?: ""),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            BudgetRow(state, vm)
             Text(
                 "Counts come from each provider's reply. ≈ marks estimates: Gemini Nano runs on the phone and doesn't report usage.",
                 style = MaterialTheme.typography.labelSmall,
@@ -438,6 +466,9 @@ private fun UsageCard(vm: SettingsViewModel) {
             )
             TextButton(onClick = { confirmReset = true }, modifier = Modifier.align(Alignment.End)) { Text("Reset counters") }
         }
+    }
+    pricing?.let { model ->
+        PriceDialog(model, state.prices[model], onSave = { i, o -> vm.setPrice(model, i, o); pricing = null }, onDismiss = { pricing = null })
     }
     if (confirmReset) {
         ConfirmDialog("Reset token counters?", "All usage totals go back to zero. Chats and files aren't affected.", "Reset",

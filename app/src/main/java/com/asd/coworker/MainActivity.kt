@@ -4,7 +4,31 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.content.Intent
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.asd.coworker.ui.MeetingScreen
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -34,14 +58,84 @@ import com.asd.coworker.ui.SettingsScreen
 import com.asd.coworker.ui.WorkflowEditScreen
 import com.asd.coworker.ui.WorkflowsScreen
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val locked = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIntent(intent)
         setContent {
             CoworkerTheme {
-                AppNav()
+                if (locked.value) LockScreen(onUnlock = { promptUnlock() }) else AppNav()
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (app.lockEnabled && System.currentTimeMillis() - app.lastUnlock > 60_000) {
+            locked.value = true
+            promptUnlock()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!locked.value) app.lastUnlock = System.currentTimeMillis()
+    }
+
+    private fun promptUnlock() {
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                app.lastUnlock = System.currentTimeMillis()
+                locked.value = false
+            }
+        })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock A.S.D Coworker")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build()
+        runCatching { prompt.authenticate(info) }.onFailure { locked.value = false }
+    }
+
+    /** Quick Settings tile and share sheet arrive here. */
+    private fun handleIntent(intent: Intent?) {
+        intent ?: return
+        when {
+            intent.getBooleanExtra(EXTRA_VOICE_CHAT, false) -> lifecycleScope.launch {
+                app.navRequests.value = NavRequest(app.newChat(), voice = true)
+            }
+            intent.getLongExtra(EXTRA_OPEN_PROJECT, -1L) > 0 -> {
+                app.navRequests.value = NavRequest(intent.getLongExtra(EXTRA_OPEN_PROJECT, -1L))
+            }
+        }
+        intent.removeExtra(EXTRA_VOICE_CHAT)
+        intent.removeExtra(EXTRA_OPEN_PROJECT)
+    }
+
+    companion object {
+        const val EXTRA_VOICE_CHAT = "voice_chat"
+        const val EXTRA_OPEN_PROJECT = "open_project"
+    }
+}
+
+@Composable
+private fun LockScreen(onUnlock: () -> Unit) {
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(Icons.Outlined.Lock, null, Modifier.size(48.dp))
+            Text("A.S.D Coworker is locked", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
+            Button(onClick = onUnlock) { Text("Unlock") }
         }
     }
 }
@@ -62,7 +156,19 @@ fun CoworkerTheme(content: @Composable () -> Unit) {
 @Composable
 private fun AppNav() {
     val nav = rememberNavController()
+    val app = LocalContext.current.app
+    val scope = rememberCoroutineScope()
     NotificationPermissionRequest()
+
+    val request by app.navRequests.collectAsState()
+    LaunchedEffect(request) {
+        request?.let { r ->
+            nav.navigate("project/${r.projectId}?voice=${r.voice}") { launchSingleTop = true }
+            if (r.record) nav.navigate("meeting/${r.projectId}")
+            app.navRequests.value = null
+        }
+    }
+
     NavHost(navController = nav, startDestination = "projects") {
         composable("projects") {
             ProjectsScreen(
@@ -71,6 +177,7 @@ private fun AppNav() {
                 onSchedules = { nav.navigate("schedules") },
                 onWorkflows = { nav.navigate("workflows") },
                 onAgents = { nav.navigate("agents") },
+                onNewChat = { scope.launch { nav.navigate("project/${app.newChat()}") } },
             )
         }
         composable("agents") {
@@ -96,13 +203,22 @@ private fun AppNav() {
             WorkflowEditScreen(workflowId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(
-            "project/{id}",
-            arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            "project/{id}?voice={voice}",
+            arguments = listOf(
+                navArgument("id") { type = NavType.LongType },
+                navArgument("voice") { type = NavType.BoolType; defaultValue = false },
+            ),
         ) { entry ->
+            val id = entry.arguments?.getLong("id") ?: 0L
             ProjectScreen(
-                projectId = entry.arguments?.getLong("id") ?: 0L,
+                projectId = id,
                 onBack = { nav.popBackStack() },
+                onRecord = { nav.navigate("meeting/$id") },
+                startVoice = entry.arguments?.getBoolean("voice") ?: false,
             )
+        }
+        composable("meeting/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            MeetingScreen(projectId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable("settings") { SettingsScreen(onBack = { nav.popBackStack() }) }
         composable("schedules") { SchedulesScreen(onBack = { nav.popBackStack() }) }

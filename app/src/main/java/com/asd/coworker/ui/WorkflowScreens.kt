@@ -71,6 +71,9 @@ import com.asd.coworker.ai.ToolSpec
 import com.asd.coworker.data.Project
 import com.asd.coworker.data.Workflow
 import com.asd.coworker.widget.WorkflowWidget
+import com.asd.coworker.data.Trigger
+import com.asd.coworker.work.TriggerManager
+import androidx.compose.material.icons.outlined.Bolt
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -94,8 +97,27 @@ class WorkflowsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun delete(workflow: Workflow) {
         viewModelScope.launch {
+            app.db.triggers().forWorkflow(workflow.id).forEach { app.db.triggers().delete(it.id) }
             app.db.workflows().delete(workflow.id)
             WorkflowWidget.refresh(app)
+            TriggerManager.sync(app)
+        }
+    }
+
+    val triggers = app.db.triggers().observeAll()
+
+    fun saveTrigger(trigger: Trigger) {
+        viewModelScope.launch {
+            if (trigger.id == 0L) app.db.triggers().insert(trigger) else app.db.triggers().update(trigger)
+            TriggerManager.sync(app)
+        }
+    }
+
+    fun deleteTrigger(trigger: Trigger) {
+        viewModelScope.launch {
+            app.db.triggers().delete(trigger.id)
+            androidx.work.WorkManager.getInstance(app).cancelUniqueWork("trigger_${trigger.id}")
+            TriggerManager.sync(app)
         }
     }
 }
@@ -106,6 +128,8 @@ fun WorkflowsScreen(onBack: () -> Unit, onEdit: (Long) -> Unit, vm: WorkflowsVie
     val workflows by vm.workflows.collectAsState(initial = emptyList())
     val projects by vm.projects.collectAsState(initial = emptyList())
     var deleting by remember { mutableStateOf<Workflow?>(null) }
+    var triggering by remember { mutableStateOf<Workflow?>(null) }
+    val allTriggers by vm.triggers.collectAsState(initial = emptyList())
 
     Scaffold(
         topBar = {
@@ -168,6 +192,11 @@ fun WorkflowsScreen(onBack: () -> Unit, onEdit: (Long) -> Unit, vm: WorkflowsVie
                             IconButton(onClick = { context.startActivity(RunWorkflowActivity.intent(context, wf.id)) }) {
                                 Icon(Icons.Outlined.PlayArrow, "Run")
                             }
+                            val count = allTriggers.count { it.workflowId == wf.id && it.enabled }
+                            TextButton(onClick = { triggering = wf }) {
+                                Icon(Icons.Outlined.Bolt, null)
+                                Text(if (count > 0) " $count" else " Triggers")
+                            }
                             IconButton(onClick = { onEdit(wf.id) }) { Icon(Icons.Outlined.Edit, "Edit") }
                             IconButton(onClick = { deleting = wf }) { Icon(Icons.Outlined.Delete, "Delete") }
                         }
@@ -177,6 +206,7 @@ fun WorkflowsScreen(onBack: () -> Unit, onEdit: (Long) -> Unit, vm: WorkflowsVie
         }
     }
 
+    triggering?.let { wf -> TriggersDialog(wf, vm, onDismiss = { triggering = null }) }
     deleting?.let { wf ->
         ConfirmDialog("Delete workflow?", "\"${wf.name}\" and its widget button will be removed.", "Delete",
             onConfirm = { vm.delete(wf); deleting = null }, onDismiss = { deleting = null })

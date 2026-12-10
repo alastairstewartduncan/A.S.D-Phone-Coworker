@@ -81,7 +81,7 @@ private fun fill(text: String, previous: String): String = text
 /** Runs a workflow's steps in order, passing each result to the next. Run it from a screen so phone actions work. */
 class WorkflowRunner(private val app: CoworkerApp) {
 
-    suspend fun run(workflow: Workflow, approve: Approver, onUpdate: (List<StepState>) -> Unit): Boolean {
+    suspend fun run(workflow: Workflow, approve: Approver, input: String = "", onUpdate: (List<StepState>) -> Unit): Boolean {
         val steps = decodeSteps(workflow.stepsJson)
         val states = steps.mapIndexed { i, s -> StepState(i, stepTitle(s), StepStatus.PENDING) }.toMutableList()
         fun emit() = onUpdate(states.toList())
@@ -90,7 +90,8 @@ class WorkflowRunner(private val app: CoworkerApp) {
         val started = System.currentTimeMillis()
         val project = app.db.projects().get(workflow.projectId)
         val tools = defaultTools(app, workflow.projectId) + phoneTools(app, workflow.projectId)
-        var previous = ""
+        // A trigger can pass text in (e.g. the notification that fired it) as the first {{previous}}.
+        var previous = input
         var stopped = false
         var toolCalls = 0
         var tokensIn = 0

@@ -10,6 +10,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.asd.coworker.data.decodeMap
 import com.asd.coworker.data.encodeMap
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -52,6 +55,9 @@ enum class ToolAccess(val label: String) {
         )
 
         fun default(tool: String): ToolAccess = if (tool in askByDefault) ASK else ALLOW
+
+        /** MCP tools are named server__tool. */
+        fun isMcp(tool: String) = tool.contains("__")
 
         fun parse(value: String?): ToolAccess? = entries.firstOrNull { it.name == value }
     }
@@ -113,6 +119,70 @@ class SettingsRepository(private val context: Context) {
             val map = decodeMap(prefs[toolAccessKey]).toMutableMap()
             map[tool] = access.name
             prefs[toolAccessKey] = encodeMap(map)
+        }
+    }
+
+    // ---- Memory shared by every chat and project ----
+    private val memoryKey = stringPreferencesKey("memory")
+    private val memoryJson = Json { ignoreUnknownKeys = true }
+    private val memoryList = ListSerializer(String.serializer())
+
+    suspend fun memory(): List<String> =
+        context.dataStore.data.first()[memoryKey]?.let { runCatching { memoryJson.decodeFromString(memoryList, it) }.getOrNull() }
+            ?: emptyList()
+
+    suspend fun setMemory(items: List<String>) {
+        context.dataStore.edit { it[memoryKey] = memoryJson.encodeToString(memoryList, items) }
+    }
+
+    // ---- Prices (£ per million tokens) and monthly budget ----
+    private val pricesKey = stringPreferencesKey("prices")
+    private val budgetKey = stringPreferencesKey("budget_gbp")
+    private val budgetAlertKey = stringPreferencesKey("budget_alert_month")
+
+    /** model id -> (input £/M, output £/M) */
+    suspend fun prices(): Map<String, Pair<Double, Double>> =
+        decodeMap(context.dataStore.data.first()[pricesKey]).mapNotNull { (model, v) ->
+            val parts = v.split(',')
+            val i = parts.getOrNull(0)?.toDoubleOrNull()
+            val o = parts.getOrNull(1)?.toDoubleOrNull()
+            if (i != null && o != null) model to (i to o) else null
+        }.toMap()
+
+    suspend fun setPrice(model: String, inPerM: Double?, outPerM: Double?) {
+        context.dataStore.edit { prefs ->
+            val map = decodeMap(prefs[pricesKey]).toMutableMap()
+            if (inPerM == null || outPerM == null) map.remove(model) else map[model] = "$inPerM,$outPerM"
+            prefs[pricesKey] = encodeMap(map)
+        }
+    }
+
+    suspend fun budget(): Double? = context.dataStore.data.first()[budgetKey]?.toDoubleOrNull()
+
+    suspend fun setBudget(value: Double?) {
+        context.dataStore.edit { if (value == null) it.remove(budgetKey) else it[budgetKey] = value.toString() }
+    }
+
+    suspend fun budgetAlertMonth(): String? = context.dataStore.data.first()[budgetAlertKey]
+
+    suspend fun setBudgetAlertMonth(month: String) {
+        context.dataStore.edit { it[budgetAlertKey] = month }
+    }
+
+    // ---- Transcription (OpenAI-compatible /audio/transcriptions) ----
+    private val transcribeProviderKey = stringPreferencesKey("transcribe_provider")
+    private val transcribeModelKey = stringPreferencesKey("transcribe_model")
+
+    suspend fun transcription(): JobModel {
+        val prefs = context.dataStore.data.first()
+        val provider = ProviderKind.entries.firstOrNull { it.name == prefs[transcribeProviderKey] } ?: ProviderKind.OPENAI
+        return JobModel(provider, prefs[transcribeModelKey] ?: "whisper-1")
+    }
+
+    suspend fun setTranscription(jobModel: JobModel) {
+        context.dataStore.edit {
+            it[transcribeProviderKey] = jobModel.provider.name
+            it[transcribeModelKey] = jobModel.model.trim()
         }
     }
 

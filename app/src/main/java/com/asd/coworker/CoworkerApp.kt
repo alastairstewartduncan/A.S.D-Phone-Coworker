@@ -9,6 +9,11 @@ import com.asd.coworker.settings.SettingsRepository
 import com.asd.coworker.widget.WorkflowWidget
 import com.asd.coworker.work.Notifications
 import com.asd.coworker.work.ScheduleManager
+import com.asd.coworker.work.TriggerManager
+import com.asd.coworker.data.Project
+import android.content.SharedPreferences
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Simple service locator: one instance of each long-lived dependency. */
 class CoworkerApp : Application() {
@@ -21,6 +26,26 @@ class CoworkerApp : Application() {
     lateinit var runner: AgentRunner
         private set
 
+    /** Messages to send automatically when a project's chat opens (e.g. after a meeting is transcribed). */
+    val pendingPrompts = ConcurrentHashMap<Long, String>()
+
+    /** Text and attachments shared in from other apps, waiting in a chat's message box. */
+    val pendingDrafts = ConcurrentHashMap<Long, Draft>()
+
+    /** Asks the open app to navigate somewhere (from the share sheet, the Quick Settings tile…). */
+    val navRequests = MutableStateFlow<NavRequest?>(null)
+
+    /** When the app lock was last passed. */
+    @Volatile var lastUnlock: Long = 0
+
+    val prefs: SharedPreferences by lazy { getSharedPreferences("app", MODE_PRIVATE) }
+    var lockEnabled: Boolean
+        get() = prefs.getBoolean("lock", false)
+        set(value) = prefs.edit().putBoolean("lock", value).apply()
+
+    /** Creates a new standalone chat and returns its id. */
+    suspend fun newChat(): Long = db.projects().insert(Project(name = Project.NEW_CHAT_NAME, kind = Project.KIND_CHAT))
+
     override fun onCreate() {
         super.onCreate()
         db = AppDatabase.build(this)
@@ -28,6 +53,7 @@ class CoworkerApp : Application() {
         files = ProjectFiles(this)
         runner = AgentRunner(this)
         Notifications.createChannels(this)
+        TriggerManager.sync(this)
     }
 
     /** Removes a project with its chat, files and scheduled tasks. */
@@ -44,3 +70,8 @@ class CoworkerApp : Application() {
 }
 
 val Context.app: CoworkerApp get() = applicationContext as CoworkerApp
+
+data class Draft(val text: String, val attachments: List<String>)
+
+/** projectId to open; [voice] starts voice input; [record] opens the meeting recorder. */
+data class NavRequest(val projectId: Long, val voice: Boolean = false, val record: Boolean = false, val at: Long = System.currentTimeMillis())

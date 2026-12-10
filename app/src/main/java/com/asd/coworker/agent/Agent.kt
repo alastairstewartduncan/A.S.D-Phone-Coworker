@@ -122,6 +122,8 @@ class AgentSetup(
 
 /** Builds agents from settings, agent profiles and skills, and runs them for chat and scheduled tasks. */
 class AgentRunner(private val app: CoworkerApp) {
+    /** Memory items loaded with the last agent setup, for the system prompt. */
+    @Volatile private var memory: List<String> = emptyList()
 
     private fun isOnline(): Boolean {
         val cm = app.getSystemService(ConnectivityManager::class.java) ?: return true
@@ -177,14 +179,18 @@ class AgentRunner(private val app: CoworkerApp) {
         }
 
         // Phone, media, workflow and builder tools need the app on screen, so only chat gets them.
+        val mcp = mcpTools(app)
+        val mcpAsk = mcp.filter { it.server.askFirst }.map { it.tool.spec.name }.toSet()
         val candidates = if (job == Job.CHAT) {
             defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
-                builderTools(app, projectId) + mediaTools(app, projectId, vision)
-        } else defaultTools(app, projectId)
+                builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) + mcp.map { it.tool }
+        } else defaultTools(app, projectId) + memoryTools(app) + mcp.map { it.tool }
 
         val global = app.settings.toolAccess()
         val agentAccess = decodeMap(profile?.toolAccess).mapNotNull { (k, v) -> ToolAccess.parse(v)?.let { k to it } }.toMap()
-        fun access(name: String) = agentAccess[name] ?: global[name] ?: ToolAccess.default(name)
+        fun access(name: String) = agentAccess[name] ?: global[name]
+            ?: if (name in mcpAsk) ToolAccess.ASK else ToolAccess.default(name)
+        memory = app.settings.memory()
 
         val tools = candidates.filter { access(it.spec.name) != ToolAccess.OFF } + skillTools(skills)
         val askFirst = tools.map { it.spec.name }.filter { it != "use_skill" && access(it) == ToolAccess.ASK }.toSet()
@@ -214,6 +220,7 @@ class AgentRunner(private val app: CoworkerApp) {
                 messageId = messageId,
             )
         )
+        runCatching { checkBudget(app) }
     }
 
     internal fun systemPrompt(project: Project, setup: AgentSetup, extra: String = ""): String = buildString {
@@ -228,7 +235,11 @@ class AgentRunner(private val app: CoworkerApp) {
         } else {
             appendLine("You are A.S.D Coworker, an AI agent running on the user's Android phone.")
         }
-        appendLine("You are working inside the project \"${project.name}\". It has its own folder of files;")
+        if (project.kind == Project.KIND_CHAT) {
+            appendLine("This is a standalone chat (not a project). It still has a private folder for files and photos;")
+        } else {
+            appendLine("You are working inside the project \"${project.name}\". It has its own folder of files;")
+        }
         appendLine("use the file tools to read and save anything worth keeping. Photos and videos the user attaches are saved under media/.")
         if (!setup.onDevice) {
             appendLine("You can act on the phone when asked: alarms, timers, calendar, apps and links, drafting texts and emails")
@@ -240,6 +251,11 @@ class AgentRunner(private val app: CoworkerApp) {
         }
         appendLine("Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm VV"))}.")
         appendLine("Keep replies concise and easy to read on a phone screen.")
+        if (memory.isNotEmpty()) {
+            appendLine()
+            appendLine("What you know about the user (saved memory; use remember/forget to update it):")
+            memory.forEach { appendLine("- $it") }
+        }
         if (setup.skills.isNotEmpty()) {
             appendLine()
             appendLine("Skills you have (call use_skill with the name to load one before a task it covers):")

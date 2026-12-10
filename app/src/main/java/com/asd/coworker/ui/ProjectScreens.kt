@@ -61,6 +61,13 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.filled.Stop
+import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Description
@@ -121,8 +128,10 @@ fun ProjectsScreen(
     onSchedules: () -> Unit,
     onWorkflows: () -> Unit,
     onAgents: () -> Unit,
+    onNewChat: () -> Unit,
     vm: ProjectsViewModel = viewModel(),
 ) {
+    var showAllChats by remember { mutableStateOf(false) }
     val projects by vm.projects.collectAsState(initial = emptyList())
     val agents by vm.agents.collectAsState(initial = emptyList())
     val skills by vm.skills.collectAsState(initial = emptyList())
@@ -143,47 +152,89 @@ fun ProjectsScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { showNew = true },
-                icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text("New project") },
+                onClick = { onNewChat() },
+                icon = { Icon(Icons.Outlined.ChatBubbleOutline, null) },
+                text = { Text("New chat") },
             )
         },
     ) { padding ->
-        if (projects.isEmpty()) {
-            Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "No projects yet.\nCreate one, then add an API key in Settings to start chatting.",
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        val chats = projects.filter { it.kind == Project.KIND_CHAT }
+        val realProjects = projects.filter { it.kind != Project.KIND_CHAT }
+        LazyColumn(
+            Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Chats", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onNewChat() }) { Text("+ Chat") }
+                }
             }
-        } else {
-            LazyColumn(
-                Modifier.padding(padding).fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(projects, key = { it.id }) { project ->
-                    ElevatedCard(onClick = { onOpen(project.id) }, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(project.name, style = MaterialTheme.typography.titleMedium)
-                            usageByProject.firstOrNull { it.projectId == project.id }?.let { u ->
-                                Text(
-                                    usageLine(u.tokensIn, u.tokensOut) + " · ${u.turns} runs",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+            if (chats.isEmpty()) {
+                item {
+                    Text(
+                        "Quick chats that aren't part of a project. Tap New chat, or use the Quick Settings tile.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(chats.take(if (showAllChats) chats.size else 5), key = { it.id }) { chat ->
+                ElevatedCard(onClick = { onOpen(chat.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.ChatBubbleOutline, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(chat.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                            usageByProject.firstOrNull { it.projectId == chat.id }?.let { u ->
+                                Text(usageLine(u.tokensIn, u.tokensOut), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            if (project.instructions.isNotBlank()) {
-                                Text(
-                                    project.instructions,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        }
+                    }
+                }
+            }
+            if (chats.size > 5) {
+                item {
+                    TextButton(onClick = { showAllChats = !showAllChats }) {
+                        Text(if (showAllChats) "Show fewer" else "Show all ${chats.size} chats")
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text("Projects", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { showNew = true }) { Text("+ Project") }
+                }
+            }
+            if (realProjects.isEmpty()) {
+                item {
+                    Text(
+                        "Projects keep chat, files, an agent and skills together. Add an API key in Settings to get started.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(realProjects, key = { it.id }) { project ->
+                ElevatedCard(onClick = { onOpen(project.id) }, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(project.name, style = MaterialTheme.typography.titleMedium)
+                        usageByProject.firstOrNull { it.projectId == project.id }?.let { u ->
+                            Text(
+                                usageLine(u.tokensIn, u.tokensOut) + " · ${u.turns} runs",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (project.instructions.isNotBlank()) {
+                            Text(
+                                project.instructions,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -268,7 +319,7 @@ fun ProjectDialog(
 }
 
 @Composable
-fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
+fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, startVoice: Boolean = false) {
     val app = LocalContext.current.app
     val vm: ChatViewModel = viewModel(key = "chat_$projectId") { ChatViewModel(app, projectId) }
     val project by vm.project.collectAsState(initial = null)
@@ -287,6 +338,9 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val speaking by vm.speakReplies.collectAsState()
+    val isChat = project?.kind == Project.KIND_CHAT
+    val noun = if (isChat) "chat" else "project"
 
     Scaffold(
         topBar = {
@@ -311,9 +365,22 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(text = { Text("Project, agent & skills") }, onClick = { menuOpen = false; editing = true })
+                            DropdownMenuItem(
+                                text = { Text(if (isChat) "Name, agent & skills" else "Project, agent & skills") },
+                                onClick = { menuOpen = false; editing = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (speaking) "Stop reading replies aloud" else "Read replies aloud") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.VolumeUp, null) },
+                                onClick = { menuOpen = false; vm.toggleSpeak() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Record meeting") },
+                                leadingIcon = { Icon(Icons.Outlined.Mic, null) },
+                                onClick = { menuOpen = false; onRecord() },
+                            )
                             DropdownMenuItem(text = { Text("Clear chat") }, onClick = { menuOpen = false; confirmClear = true })
-                            DropdownMenuItem(text = { Text("Delete project") }, onClick = { menuOpen = false; confirmDelete = true })
+                            DropdownMenuItem(text = { Text("Delete $noun") }, onClick = { menuOpen = false; confirmDelete = true })
                         }
                     }
                 },
@@ -327,12 +394,14 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
                 .imePadding()
                 .fillMaxSize()
         ) {
-            TabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Chat") })
-                Tab(selected = tab == 1, onClick = { tab = 1; vm.refreshFiles() }, text = { Text("Files") })
+            if (!isChat) {
+                TabRow(selectedTabIndex = tab) {
+                    Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Chat") })
+                    Tab(selected = tab == 1, onClick = { tab = 1; vm.refreshFiles() }, text = { Text("Files") })
+                }
             }
-            if (tab == 0) {
-                ChatPane(vm, messages, busy, error, pending, modifier = Modifier.weight(1f))
+            if (tab == 0 || isChat) {
+                ChatPane(vm, messages, busy, error, pending, onRecord, startVoice, modifier = Modifier.weight(1f))
             } else {
                 FilesPane(vm, Modifier.weight(1f))
             }
@@ -355,7 +424,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit) {
             onConfirm = { vm.clearChat(); confirmClear = false }, onDismiss = { confirmClear = false })
     }
     if (confirmDelete) {
-        ConfirmDialog("Delete project?", "This permanently deletes the chat, all project files and its scheduled tasks.", "Delete",
+        ConfirmDialog("Delete $noun?", "This permanently deletes the chat, its files, workflows and scheduled tasks.", "Delete",
             onConfirm = { confirmDelete = false; vm.deleteProject(onBack) }, onDismiss = { confirmDelete = false })
     }
 }
@@ -378,9 +447,46 @@ private fun ChatPane(
     busy: Boolean,
     error: String?,
     pending: List<String>,
+    onRecord: () -> Unit,
+    startVoice: Boolean,
     modifier: Modifier,
 ) {
-    var input by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf(vm.initialDraft) }
+    val pushed by vm.draftPush.collectAsState()
+    LaunchedEffect(pushed) {
+        pushed?.let {
+            input = (it + input).trim() + " "
+            vm.draftConsumed()
+        }
+    }
+    var autoSendVoice by rememberSaveable { mutableStateOf(false) }
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) {
+            if (autoSendVoice) vm.send(spoken) else input = (input + " " + spoken).trim()
+        }
+        autoSendVoice = false
+    }
+    fun listen(autoSend: Boolean) {
+        autoSendVoice = autoSend
+        runCatching {
+            voice.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask A.S.D Coworker")
+            )
+        }
+    }
+    var voiceStarted by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(startVoice) {
+        if (startVoice && !voiceStarted) {
+            voiceStarted = true
+            listen(autoSend = true)
+        }
+    }
+    val attachAny = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) vm.attachFiles(uris)
+    }
     var attachMenu by remember { mutableStateOf(false) }
     var capturing by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -493,6 +599,22 @@ private fun ChatPane(
                         },
                     )
                     DropdownMenuItem(
+                        text = { Text("Attach file (PDF, docs…)") },
+                        leadingIcon = { Icon(Icons.Outlined.AttachFile, null) },
+                        onClick = {
+                            attachMenu = false
+                            attachAny.launch(arrayOf("*/*"))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Record meeting") },
+                        leadingIcon = { Icon(Icons.Outlined.Mic, null) },
+                        onClick = {
+                            attachMenu = false
+                            onRecord()
+                        },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Choose from gallery") },
                         leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null) },
                         onClick = {
@@ -509,13 +631,20 @@ private fun ChatPane(
                 placeholder = { Text(if (pending.isEmpty()) "Message" else "Ask about the photo…") },
                 maxLines = 6,
             )
-            IconButton(
-                onClick = {
-                    vm.send(input.trim())
-                    input = ""
-                },
-                enabled = !busy && (input.isNotBlank() || pending.isNotEmpty()),
-            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+            if (!busy && input.isBlank() && pending.isEmpty()) {
+                IconButton(onClick = { listen(autoSend = false) }) { Icon(Icons.Outlined.Mic, "Speak") }
+            }
+            if (busy) {
+                IconButton(onClick = { vm.stop() }) { Icon(Icons.Filled.Stop, "Stop") }
+            } else {
+                IconButton(
+                    onClick = {
+                        vm.send(input.trim())
+                        input = ""
+                    },
+                    enabled = input.isNotBlank() || pending.isNotEmpty(),
+                ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+            }
         }
     }
 }
@@ -566,7 +695,7 @@ private fun MessageBubble(m: MessageEntity, vm: ChatViewModel) {
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.widthIn(max = 340.dp),
                 ) {
-                    SelectionContainer { Text(m.text, Modifier.padding(12.dp)) }
+                    SelectionContainer { MarkdownText(m.text, Modifier.padding(12.dp)) }
                 }
             }
             m.toolCalls().forEach { call ->

@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.net.Uri
 import android.util.Base64
 import androidx.core.content.FileProvider
@@ -21,6 +23,24 @@ object Media {
 
     fun isImage(path: String) = path.substringAfterLast('.').lowercase() in imageExt
     fun isVideo(path: String) = path.substringAfterLast('.').lowercase() in videoExt
+    fun isPdf(path: String) = path.substringAfterLast('.').lowercase() == "pdf"
+
+    /** Renders the first [pages] pages of a PDF so vision models can read it. */
+    fun pdfPages(file: File, pages: Int = 5, maxSide: Int = 1400): List<Bitmap> = runCatching {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                (0 until minOf(pages, renderer.pageCount)).map { i ->
+                    renderer.openPage(i).use { page ->
+                        val scale = maxSide.toFloat() / maxOf(page.width, page.height)
+                        val bmp = Bitmap.createBitmap((page.width * scale).toInt(), (page.height * scale).toInt(), Bitmap.Config.ARGB_8888)
+                        bmp.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bmp
+                    }
+                }
+            }
+        }
+    }.getOrElse { emptyList() }
 
     fun authority(context: Context) = "${context.packageName}.files"
 
@@ -31,6 +51,7 @@ object Media {
         val type = when {
             isImage(file.name) -> "image/*"
             isVideo(file.name) -> "video/*"
+            isPdf(file.name) -> "application/pdf"
             else -> "*/*"
         }
         val intent = Intent(Intent.ACTION_VIEW)
@@ -94,12 +115,14 @@ object Media {
     fun forModel(file: File): List<ImageData> = when {
         isImage(file.name) -> listOfNotNull(decodeScaled(file, 1568)?.let { toImageData(it) })
         isVideo(file.name) -> videoFrames(file).map { toImageData(it) }
+        isPdf(file.name) -> pdfPages(file).map { toImageData(it) }
         else -> emptyList()
     }
 
     fun thumbnail(file: File, size: Int = 320): Bitmap? = when {
         isImage(file.name) -> decodeScaled(file, size)
         isVideo(file.name) -> videoFrames(file, count = 1, maxSide = size).firstOrNull()
+        isPdf(file.name) -> pdfPages(file, pages = 1, maxSide = size).firstOrNull()
         else -> null
     }
 }

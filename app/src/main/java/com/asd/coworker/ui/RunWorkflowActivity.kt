@@ -70,21 +70,23 @@ class RunWorkflowActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val id = intent.getLongExtra(EXTRA_ID, -1L)
+        val input = intent.getStringExtra(EXTRA_INPUT).orEmpty()
         setContent {
             CoworkerTheme {
-                RunWorkflowScreen(id, onClose = { finish() })
+                RunWorkflowScreen(id, input, onClose = { finish() })
             }
         }
     }
 
     companion object {
         const val EXTRA_ID = "workflowId"
+        const val EXTRA_INPUT = "input"
         fun intent(context: Context, workflowId: Long): Intent =
             Intent(context, RunWorkflowActivity::class.java).putExtra(EXTRA_ID, workflowId)
     }
 }
 
-class RunWorkflowViewModel(private val app: CoworkerApp, private val workflowId: Long) : ViewModel() {
+class RunWorkflowViewModel(private val app: CoworkerApp, private val workflowId: Long, private val input: String) : ViewModel() {
     private val _title = MutableStateFlow("Workflow")
     val title: StateFlow<String> = _title.asStateFlow()
     private val _steps = MutableStateFlow<List<StepState>>(emptyList())
@@ -107,7 +109,7 @@ class RunWorkflowViewModel(private val app: CoworkerApp, private val workflowId:
                     _status.value = "This workflow has no steps yet."
                     return@launch
                 }
-                val ok = WorkflowRunner(app).run(wf, approvals::request) { _steps.value = it }
+                val ok = WorkflowRunner(app).run(wf, approvals::request, input) { _steps.value = it }
                 _status.value = if (ok) "Done" else "Finished with errors"
             } catch (e: CancellationException) {
                 throw e
@@ -121,9 +123,9 @@ class RunWorkflowViewModel(private val app: CoworkerApp, private val workflowId:
 }
 
 @Composable
-private fun RunWorkflowScreen(workflowId: Long, onClose: () -> Unit) {
+private fun RunWorkflowScreen(workflowId: Long, input: String, onClose: () -> Unit) {
     val app = LocalContext.current.app
-    val vm: RunWorkflowViewModel = viewModel(key = "run_$workflowId") { RunWorkflowViewModel(app, workflowId) }
+    val vm: RunWorkflowViewModel = viewModel(key = "run_$workflowId") { RunWorkflowViewModel(app, workflowId, input) }
     val title by vm.title.collectAsState()
     val steps by vm.steps.collectAsState()
     val status by vm.status.collectAsState()
