@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Refresh
@@ -89,6 +90,7 @@ fun ProjectsScreen(
     onOpen: (Long) -> Unit,
     onSettings: () -> Unit,
     onSchedules: () -> Unit,
+    onWorkflows: () -> Unit,
     vm: ProjectsViewModel = viewModel(),
 ) {
     val projects by vm.projects.collectAsState(initial = emptyList())
@@ -99,6 +101,7 @@ fun ProjectsScreen(
             TopAppBar(
                 title = { Text("A.S.D Coworker") },
                 actions = {
+                    IconButton(onClick = onWorkflows) { Icon(Icons.Outlined.AccountTree, "Workflows") }
                     IconButton(onClick = onSchedules) { Icon(Icons.Outlined.Schedule, "Scheduled tasks") }
                     IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings") }
                 },

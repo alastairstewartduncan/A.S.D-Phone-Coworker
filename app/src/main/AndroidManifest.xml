@@ -34,5 +34,25 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Runs a workflow on screen; launched by widget buttons, the Workflows list or chat. -->
+        <activity
+            android:name=".ui.RunWorkflowActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.asd.coworker.workflow"
+            android:label="Workflow" />
+
+        <receiver
+            android:name=".widget.WorkflowWidgetReceiver"
+            android:exported="true"
+            android:label="A.S.D Workflows">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/workflow_widget_info" />
+        </receiver>
     </application>
 </manifest>

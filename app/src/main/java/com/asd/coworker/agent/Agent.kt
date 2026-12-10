@@ -85,7 +85,7 @@ class AgentRunner(private val app: CoworkerApp) {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    private suspend fun agentFor(job: Job, projectId: Long): Pair<Agent, JobModel> {
+    internal suspend fun agentFor(job: Job, projectId: Long): Pair<Agent, JobModel> {
         var jobModel = app.settings.jobModel(job)
         val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
         if (onDevice && job == Job.SCHEDULED) {
@@ -98,10 +98,10 @@ class AgentRunner(private val app: CoworkerApp) {
             jobModel = JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID)
         }
         // Phone tools need the app on screen, so only chat gets them.
-        val tools = if (job == Job.CHAT) defaultTools(app, projectId) + phoneTools(app, projectId) else defaultTools(app, projectId)
+        val tools = if (job == Job.CHAT) defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) else defaultTools(app, projectId)
         if (jobModel.provider.style == ApiStyle.ON_DEVICE) {
             // Nano's window is small: give it the phone tools plus a couple of basics, not the full set.
-            val nanoTools = tools.filter { it.spec.name !in setOf("append_file", "http_get", "list_files", "read_file") }
+            val nanoTools = tools.filter { it.spec.name !in setOf("append_file", "http_get", "list_files", "read_file", "create_workflow", "list_workflows") }
             return Agent(NanoProvider(), NanoProvider.MODEL_ID, nanoTools, maxSteps = 4) to jobModel
         }
         val provider = app.settings.provider(jobModel.provider)
@@ -112,13 +112,15 @@ class AgentRunner(private val app: CoworkerApp) {
         return Agent(Providers.create(provider), jobModel.model, tools) to jobModel
     }
 
-    private fun systemPrompt(project: Project, extra: String = ""): String = buildString {
+    internal fun systemPrompt(project: Project, extra: String = ""): String = buildString {
         appendLine("You are A.S.D Coworker, an AI agent running on the user's Android phone.")
         appendLine("You are working inside the project \"${project.name}\". The project has its own folder of files;")
         appendLine("use the file tools to read, create and update them, and save anything worth keeping there.")
         appendLine("You can also act on the phone when the user asks: alarms, timers, calendar, opening apps and links,")
         appendLine("drafting texts and emails (the user sends them), directions, the torch, battery status, and creating")
-        appendLine("scheduled tasks that run automatically. Or simply chat and help plan tasks when no action is needed.")
+        appendLine("scheduled tasks that run automatically. You can build reusable workflows (create_workflow) that the user")
+        appendLine("runs from a home-screen widget button, and start saved ones (run_workflow).")
+        appendLine("Or simply chat and help plan tasks when no action is needed.")
         appendLine("Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm VV"))}.")
         appendLine("Keep replies concise and easy to read on a phone screen.")
         if (project.instructions.isNotBlank()) {

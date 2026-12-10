@@ -60,4 +60,17 @@ data class RunLog(
     val toolCalls: Int,
     val tokensIn: Int,
     val tokensOut: Int,
+    val workflowId: Long? = null,
+)
+
+/** A saved process: an ordered list of AI and phone-action steps (stored as JSON). */
+@Entity(tableName = "workflows", indices = [Index("projectId")])
+data class Workflow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long,
+    val name: String,
+    val stepsJson: String = "[]",
+    /** Shown as a button on the home-screen widget. */
+    val onWidget: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
 )

@@ -28,6 +28,8 @@ import com.asd.coworker.ui.ProjectScreen
 import com.asd.coworker.ui.ProjectsScreen
 import com.asd.coworker.ui.SchedulesScreen
 import com.asd.coworker.ui.SettingsScreen
+import com.asd.coworker.ui.WorkflowEditScreen
+import com.asd.coworker.ui.WorkflowsScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +66,17 @@ private fun AppNav() {
                 onOpen = { nav.navigate("project/$it") },
                 onSettings = { nav.navigate("settings") },
                 onSchedules = { nav.navigate("schedules") },
+                onWorkflows = { nav.navigate("workflows") },
             )
+        }
+        composable("workflows") {
+            WorkflowsScreen(onBack = { nav.popBackStack() }, onEdit = { nav.navigate("workflow/$it") })
+        }
+        composable(
+            "workflow/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType }),
+        ) { entry ->
+            WorkflowEditScreen(workflowId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(
             "project/{id}",

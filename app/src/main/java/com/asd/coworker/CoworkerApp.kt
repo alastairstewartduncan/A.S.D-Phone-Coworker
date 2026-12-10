@@ -6,6 +6,7 @@ import com.asd.coworker.agent.AgentRunner
 import com.asd.coworker.data.AppDatabase
 import com.asd.coworker.data.ProjectFiles
 import com.asd.coworker.settings.SettingsRepository
+import com.asd.coworker.widget.WorkflowWidget
 import com.asd.coworker.work.Notifications
 import com.asd.coworker.work.ScheduleManager
 
@@ -33,6 +34,8 @@ class CoworkerApp : Application() {
     suspend fun deleteProject(projectId: Long) {
         db.schedules().listForProject(projectId).forEach { ScheduleManager.cancel(this, it.id) }
         db.schedules().deleteForProject(projectId)
+        db.workflows().deleteForProject(projectId)
+        WorkflowWidget.refresh(this)
         db.messages().clear(projectId)
         db.projects().delete(projectId)
         files.deleteProject(projectId)

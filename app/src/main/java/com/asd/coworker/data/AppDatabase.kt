@@ -8,6 +8,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -79,9 +81,49 @@ interface RunDao {
     suspend fun insert(run: RunLog): Long
 }
 
+@Dao
+interface WorkflowDao {
+    @Query("SELECT * FROM workflows ORDER BY name")
+    fun observeAll(): Flow<List<Workflow>>
+
+    @Query("SELECT * FROM workflows ORDER BY name")
+    suspend fun all(): List<Workflow>
+
+    @Query("SELECT * FROM workflows WHERE onWidget = 1 ORDER BY name")
+    suspend fun widgetList(): List<Workflow>
+
+    @Query("SELECT * FROM workflows WHERE id = :id")
+    suspend fun get(id: Long): Workflow?
+
+    @Insert
+    suspend fun insert(workflow: Workflow): Long
+
+    @Update
+    suspend fun update(workflow: Workflow)
+
+    @Query("DELETE FROM workflows WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM workflows WHERE projectId = :projectId")
+    suspend fun deleteForProject(projectId: Long)
+}
+
+/** v1 → v2: adds workflows and links run logs to them, keeping existing projects and chats. */
+private val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `workflows` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`projectId` INTEGER NOT NULL, `name` TEXT NOT NULL, `stepsJson` TEXT NOT NULL, " +
+                "`onWidget` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_workflows_projectId` ON `workflows` (`projectId`)")
+        db.execSQL("ALTER TABLE `runs` ADD COLUMN `workflowId` INTEGER")
+    }
+}
+
 @Database(
-    entities = [Project::class, MessageEntity::class, Schedule::class, RunLog::class],
-    version = 1,
+    entities = [Project::class, MessageEntity::class, Schedule::class, RunLog::class, Workflow::class],
+    version = 2,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -89,11 +131,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
     abstract fun schedules(): ScheduleDao
     abstract fun runs(): RunDao
+    abstract fun workflows(): WorkflowDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "coworker.db")
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                .addMigrations(MIGRATION_1_2)
                 .build()
     }
 }

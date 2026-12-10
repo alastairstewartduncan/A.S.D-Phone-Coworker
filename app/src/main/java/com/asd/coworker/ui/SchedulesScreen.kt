@@ -115,7 +115,7 @@ fun SchedulesScreen(onBack: () -> Unit, vm: SchedulesViewModel = viewModel()) {
             if (runs.isNotEmpty()) {
                 item { Text("Recent runs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 items(runs.take(30), key = { "run_${it.id}" }) { run ->
-                    RunCard(run, schedules.firstOrNull { it.id == run.scheduleId }?.name ?: "Deleted task")
+                    RunCard(run, schedules.firstOrNull { it.id == run.scheduleId }?.name ?: if (run.workflowId != null) "Workflow" else "Deleted task")
                 }
             }
         }
