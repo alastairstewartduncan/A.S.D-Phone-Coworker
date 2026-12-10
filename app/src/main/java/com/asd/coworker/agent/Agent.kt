@@ -171,8 +171,7 @@ class AgentRunner(private val app: CoworkerApp) {
 
         val counter = TokenCounter()
         val vision: suspend (List<ImageData>, String) -> String = { images, question ->
-            if (onDevice) "The on-device model can't view images. Switch the Chat model (or this agent's model) to Claude, OpenAI or Gemini."
-            else provider.complete(
+            provider.complete(
                 LlmRequest(jobModel.model, "Look carefully at the images and answer.", listOf(ChatMsg(Role.USER, question, images = images)), emptyList())
             ).also { counter.add(it.inputTokens, it.outputTokens) }.text
         }
@@ -236,6 +235,8 @@ class AgentRunner(private val app: CoworkerApp) {
             appendLine("(the user sends them), directions, torch, battery, scheduled tasks, workflows for the home-screen widget,")
             appendLine("looking at photos, and creating agents and skills. Or simply chat and help plan when no action is needed.")
             appendLine("Some tools need the user's approval; if they decline, accept it and carry on.")
+        } else {
+            appendLine("When the user attaches a photo, describe or answer about what you see in it.")
         }
         appendLine("Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm VV"))}.")
         appendLine("Keep replies concise and easy to read on a phone screen.")

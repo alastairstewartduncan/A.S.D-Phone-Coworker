@@ -1,7 +1,13 @@
 package com.asd.coworker.ai
 
 import com.google.mlkit.genai.common.FeatureStatus
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import com.google.mlkit.genai.prompt.Generation
+import com.google.mlkit.genai.prompt.ImagePart
+import com.google.mlkit.genai.prompt.TextPart
+import com.google.mlkit.genai.prompt.generateContentRequest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -42,8 +48,21 @@ class NanoProvider : LlmProvider {
         if (model.checkStatus() != FeatureStatus.AVAILABLE) {
             throw IOException("Gemini Nano isn't ready. Open Settings → On-device (Gemini Nano) and tap Check / download.")
         }
+        // Photos from the latest message that has any (Nano's window is small, so at most 3, shrunk).
+        val images = request.messages.lastOrNull { it.images.isNotEmpty() }?.images.orEmpty().take(3).mapNotNull { toBitmap(it) }
         val response = try {
-            model.generateContent(buildPrompt(request))
+            if (images.isNotEmpty()) {
+                try {
+                    model.generateContent(
+                        generateContentRequest(*images.map { ImagePart(it) }.toTypedArray(), TextPart(buildPrompt(request, imagesSent = true))) { }
+                    )
+                } catch (e: Exception) {
+                    // This phone's Nano may not take images: answer from the text instead.
+                    model.generateContent(buildPrompt(request, imagesSent = false))
+                }
+            } else {
+                model.generateContent(buildPrompt(request, imagesSent = false))
+            }
         } catch (e: Exception) {
             val msg = e.message.orEmpty()
             throw IOException(
@@ -87,11 +106,23 @@ class NanoProvider : LlmProvider {
     }
 
     /** Flattens the conversation into one prompt that fits Nano's small window (newest turns kept). */
-    private fun buildPrompt(request: LlmRequest): String {
+    private fun toBitmap(image: ImageData): Bitmap? = runCatching {
+        val bytes = Base64.decode(image.base64, Base64.NO_WRAP)
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val longest = maxOf(bitmap.width, bitmap.height)
+        if (longest <= 768) bitmap
+        else Bitmap.createScaledBitmap(bitmap, bitmap.width * 768 / longest, bitmap.height * 768 / longest, true)
+    }.getOrNull()
+
+    private fun buildPrompt(request: LlmRequest, imagesSent: Boolean): String {
         val turns = request.messages.mapNotNull { m ->
             when (m.role) {
                 Role.USER -> {
-                    val note = if (m.images.isNotEmpty()) " [attached ${m.attachments.joinToString()}; the on-device model can't see images, so suggest switching Chat to a cloud model to look at them]" else ""
+                    val note = when {
+                        m.attachments.isEmpty() -> ""
+                        imagesSent && m.images.isNotEmpty() -> " [photo(s) attached above: ${m.attachments.joinToString()}]"
+                        else -> " [attached ${m.attachments.joinToString()}; you can't see it this time, so say so briefly]"
+                    }
                     (m.text.trim() + note).takeIf { it.isNotBlank() }?.let { "User: $it" }
                 }
                 Role.ASSISTANT -> {
