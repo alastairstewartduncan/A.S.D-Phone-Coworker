@@ -291,6 +291,19 @@ fun deviceTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
         runCatching { launch(app, intent) }.fold({ "Opened ${args.arg("page")} settings." }, { launch(app, Intent(Settings.ACTION_SETTINGS)); "Opened Settings." })
     },
     tool(
+        "use_camera",
+        "Open the phone camera for the user: scan barcodes/QR codes (several at once), read printed text, or take a photo. " +
+            "Returns the codes or text, or the saved photo's path (then use look_at_image on it).",
+        schema("mode" to "scan, text or photo", required = listOf("mode")),
+    ) { args ->
+        val mode = when (args.arg("mode").lowercase()) {
+            "text", "ocr", "read" -> com.asd.coworker.ui.CameraActivity.MODE_TEXT
+            "photo", "picture" -> com.asd.coworker.ui.CameraActivity.MODE_PHOTO
+            else -> com.asd.coworker.ui.CameraActivity.MODE_SCAN
+        }
+        com.asd.coworker.ui.CameraBroker.request(app, mode, projectId) ?: "The user closed the camera without a result."
+    },
+    tool(
         "device_info",
         "Phone model, Android version, free storage and connectivity.",
         schema(),

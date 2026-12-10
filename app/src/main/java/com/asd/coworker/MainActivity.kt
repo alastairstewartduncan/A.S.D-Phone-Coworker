@@ -228,8 +228,12 @@ private fun AppNav() {
                 onBack = { nav.popBackStack() },
                 onRecord = { nav.navigate("meeting/$id") },
                 onMonitor = { nav.navigate("monitor/$id") },
+                onCaptions = { nav.navigate("captions/$id") },
                 startVoice = entry.arguments?.getBoolean("voice") ?: false,
             )
+        }
+        composable("captions/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            com.asd.coworker.ui.CaptionsScreen(projectId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable("monitor/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             MonitorScreen(projectId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })

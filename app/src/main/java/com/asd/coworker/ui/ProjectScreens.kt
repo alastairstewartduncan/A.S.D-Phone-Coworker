@@ -61,6 +61,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.outlined.Sensors
@@ -190,7 +192,14 @@ fun ProjectDialog(
 }
 
 @Composable
-fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, onMonitor: () -> Unit = {}, startVoice: Boolean = false) {
+fun ProjectScreen(
+    projectId: Long,
+    onBack: () -> Unit,
+    onRecord: () -> Unit,
+    onMonitor: () -> Unit = {},
+    onCaptions: () -> Unit = {},
+    startVoice: Boolean = false,
+) {
     val app = LocalContext.current.app
     val vm: ChatViewModel = viewModel(key = "chat_$projectId") { ChatViewModel(app, projectId) }
     val project by vm.project.collectAsState(initial = null)
@@ -288,7 +297,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, onM
                 }
             }
             when {
-                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, onMonitor, startVoice, modifier = Modifier.weight(1f))
+                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, onMonitor, onCaptions, startVoice, modifier = Modifier.weight(1f))
                 tab == 1 -> TasksPane(vm, tasks, Modifier.weight(1f))
                 else -> FilesPane(vm, Modifier.weight(1f))
             }
@@ -349,9 +358,11 @@ private fun ChatPane(
     pending: List<String>,
     onRecord: () -> Unit,
     onMonitor: () -> Unit,
+    onCaptions: () -> Unit,
     startVoice: Boolean,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
     var input by rememberSaveable { mutableStateOf(vm.initialDraft) }
     val pushed by vm.draftPush.collectAsState()
     LaunchedEffect(pushed) {
@@ -384,6 +395,11 @@ private fun ChatPane(
             voiceStarted = true
             listen(autoSend = true)
         }
+    }
+    val liveCamera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val data = r.data ?: return@rememberLauncherForActivityResult
+        data.getStringExtra(CameraActivity.RESULT_TEXT)?.let { input = (input + "\n" + it).trim() + "\n" }
+        data.getStringExtra(CameraActivity.RESULT_PATH)?.let { vm.addPendingPath(it) }
     }
     val attachAny = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.attachFiles(uris)
@@ -545,6 +561,22 @@ private fun ChatPane(
                         onClick = {
                             attachMenu = false
                             onRecord()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Live camera (barcodes, text)") },
+                        leadingIcon = { Icon(Icons.Outlined.QrCodeScanner, null) },
+                        onClick = {
+                            attachMenu = false
+                            liveCamera.launch(Intent(context, CameraActivity::class.java).putExtra(CameraActivity.EXTRA_PROJECT, vm.projectIdValue))
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Live captions & translation") },
+                        leadingIcon = { Icon(Icons.Outlined.ClosedCaption, null) },
+                        onClick = {
+                            attachMenu = false
+                            onCaptions()
                         },
                     )
                     DropdownMenuItem(

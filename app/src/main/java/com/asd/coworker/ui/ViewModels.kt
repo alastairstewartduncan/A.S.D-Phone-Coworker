@@ -299,6 +299,12 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
         _draftPush.value = null
     }
 
+    val projectIdValue: Long get() = projectId
+
+    fun addPendingPath(path: String) {
+        _pending.value = _pending.value + path
+    }
+
     fun removePending(path: String) {
         _pending.value = _pending.value - path
     }
