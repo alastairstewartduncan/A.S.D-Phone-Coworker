@@ -58,3 +58,45 @@ object Transcriber {
         }
     }
 }
+
+/** Offline transcription on the phone with ML Kit's GenAI Speech Recognition (basic mode works on most phones). */
+object OnDeviceTranscriber {
+    suspend fun transcribe(file: java.io.File, onProgress: (String) -> Unit = {}): String {
+        val options = com.google.mlkit.genai.speechrecognition.speechRecognizerOptions {
+            locale = java.util.Locale.UK
+            preferredMode = com.google.mlkit.genai.speechrecognition.SpeechRecognizerOptions.Mode.MODE_ADVANCED
+        }
+        val recognizer = com.google.mlkit.genai.speechrecognition.SpeechRecognition.getClient(options)
+        try {
+            val status = recognizer.checkStatus()
+            if (status == com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE) {
+                onProgress("Downloading the on-device speech model…")
+                recognizer.download.collect { }
+            } else if (status == com.google.mlkit.genai.common.FeatureStatus.UNAVAILABLE) {
+                throw IOException("On-device transcription isn't available on this phone. Update Android and the AICore app, or choose a cloud provider.")
+            }
+            onProgress("Transcribing on the phone…")
+            val source = com.google.mlkit.genai.speechrecognition.AudioSource.fromFile(file)
+            val parts = mutableListOf<String>()
+            try {
+                val request = com.google.mlkit.genai.speechrecognition.speechRecognizerRequest { audioSource = source }
+                recognizer.startRecognition(request).collect { response ->
+                    when (response) {
+                        is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.FinalTextResponse -> {
+                            parts += response.text
+                            onProgress("Transcribing on the phone… ${parts.joinToString(" ").length} characters so far")
+                        }
+                        is com.google.mlkit.genai.speechrecognition.SpeechRecognizerResponse.ErrorResponse ->
+                            throw IOException("On-device transcription failed: ${response}")
+                        else -> {}
+                    }
+                }
+            } finally {
+                runCatching { source.close() }
+            }
+            return parts.joinToString(" ").trim().ifEmpty { throw IOException("No speech was recognised in the recording.") }
+        } finally {
+            runCatching { recognizer.close() }
+        }
+    }
+}
