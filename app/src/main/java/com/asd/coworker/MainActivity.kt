@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.asd.coworker.ui.MeetingScreen
+import com.asd.coworker.ui.MonitorScreen
 import com.asd.coworker.ui.BrandTheme
 import com.asd.coworker.ui.TemplatesScreen
 import kotlinx.coroutines.launch
@@ -226,8 +227,12 @@ private fun AppNav() {
                 projectId = id,
                 onBack = { nav.popBackStack() },
                 onRecord = { nav.navigate("meeting/$id") },
+                onMonitor = { nav.navigate("monitor/$id") },
                 startVoice = entry.arguments?.getBoolean("voice") ?: false,
             )
+        }
+        composable("monitor/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
+            MonitorScreen(projectId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable("meeting/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
             MeetingScreen(projectId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })

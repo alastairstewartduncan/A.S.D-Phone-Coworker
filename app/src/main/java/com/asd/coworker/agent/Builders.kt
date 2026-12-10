@@ -175,7 +175,7 @@ fun mediaTools(
 
 /** Every tool name the user can set access for. */
 fun allToolSpecs(app: CoworkerApp): List<ToolSpec> =
-    (defaultTools(app, 0) + phoneTools(app, 0) + workflowTools(app, 0) + builderTools(app, 0) + mediaTools(app, 0) { _, _ -> "" } + memoryTools(app) + projectTools(app, 0))
+    (defaultTools(app, 0) + phoneTools(app, 0) + workflowTools(app, 0) + builderTools(app, 0) + mediaTools(app, 0) { _, _ -> "" } + memoryTools(app) + projectTools(app, 0) + deviceTools(app, 0))
         .map { it.spec }
 
 data class AgentDraft(

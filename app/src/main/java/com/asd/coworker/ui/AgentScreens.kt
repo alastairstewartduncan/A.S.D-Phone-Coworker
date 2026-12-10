@@ -113,6 +113,14 @@ class AgentsViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { if (skill.id == 0L) app.db.skills().insert(skill) else app.db.skills().update(skill) }
     }
 
+    fun addLibraryAgent(agent: com.asd.coworker.templates.LibraryAgent) {
+        viewModelScope.launch { com.asd.coworker.templates.Library.addAgent(app, agent) }
+    }
+
+    fun addLibrarySkill(spec: com.asd.coworker.templates.SkillSpec) {
+        viewModelScope.launch { com.asd.coworker.templates.Library.addSkill(app, spec) }
+    }
+
     fun deleteSkill(skill: Skill) {
         viewModelScope.launch { app.db.skills().delete(skill.id) }
     }
@@ -159,9 +167,9 @@ fun AgentsScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = { if (tab == 0) onEditAgent(0L) else onEditSkill(0L) },
+                onClick = { if (tab == 1) onEditSkill(0L) else onEditAgent(0L) },
                 icon = { Icon(Icons.Filled.Add, null) },
-                text = { Text(if (tab == 0) "New agent" else "New skill") },
+                text = { Text(if (tab == 1) "New skill" else "New agent") },
             )
         },
     ) { padding ->
@@ -169,6 +177,7 @@ fun AgentsScreen(
             TabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Agents") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Skills") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Library") })
             }
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -194,6 +203,35 @@ fun AgentsScreen(
                             ).joinToString(" · "),
                             onEdit = { onEditAgent(a.id) },
                             onDelete = { deleteAgent = a },
+                        )
+                    }
+                } else if (tab == 2) {
+                    item {
+                        Text(
+                            "Ready-made agents and skills. Add one to get your own copy, then edit it however you like.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    item { Text("Agents", style = MaterialTheme.typography.titleMedium) }
+                    items(com.asd.coworker.templates.Library.agents, key = { "la_" + it.spec.name }) { la ->
+                        val added = agents.any { it.name.equals(la.spec.name, true) }
+                        LibraryRow(
+                            emoji = la.emoji,
+                            title = la.spec.name,
+                            subtitle = la.spec.description + if (la.skills.isNotEmpty()) " · skills: ${la.skills.joinToString()}" else "",
+                            added = added,
+                            onAdd = { vm.addLibraryAgent(la) },
+                        )
+                    }
+                    item { Text("Skills", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                    items(com.asd.coworker.templates.Library.skills, key = { "ls_" + it.name }) { sk ->
+                        LibraryRow(
+                            emoji = "📘",
+                            title = sk.name,
+                            subtitle = sk.description,
+                            added = skills.any { it.name.equals(sk.name, true) },
+                            onAdd = { vm.addLibrarySkill(sk) },
                         )
                     }
                 } else {
@@ -520,6 +558,22 @@ private fun SkillEditor(initial: Skill, vm: AgentsViewModel, onBack: () -> Unit)
                 },
                 onFailure = { it.message ?: "Couldn't draft" },
             )
+        }
+    }
+}
+
+@Composable
+private fun LibraryRow(emoji: String, title: String, subtitle: String, added: Boolean, onAdd: () -> Unit) {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(emoji, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            if (added) Text("Added ✓", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            else FilledTonalButton(onClick = onAdd) { Text("Add") }
         }
     }
 }

@@ -131,6 +131,24 @@ fun McpCard(vm: SettingsViewModel) {
             }
         }
         OutlinedButton(onClick = { editing = McpServer(name = "", url = "") }) { Text("+ Add server") }
+        Text("Suggested", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        com.asd.coworker.templates.mcpSuggestions.forEach { sug ->
+            val added = servers.any { it.url.trimEnd('/') == sug.url.trimEnd('/') }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(sug.name)
+                    Text("${sug.what} Auth: ${sug.auth}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (added) Text("Added", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                else TextButton(onClick = { editing = McpServer(name = sug.name, url = sug.url, askFirst = sug.auth != "None") }) { Text("Add") }
+            }
+        }
+        Text(
+            "Tip: tap Test after adding to check the connection. Servers marked \"Ask me\" need your OK for each tool call; " +
+                "an agent's tool access can also switch individual server__tool names off.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     editing?.let { server ->
         McpServerDialog(server, vm, onDismiss = { editing = null })

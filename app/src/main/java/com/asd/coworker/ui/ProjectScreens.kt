@@ -61,6 +61,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.foundation.shape.CircleShape
@@ -187,7 +188,7 @@ fun ProjectDialog(
 }
 
 @Composable
-fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, startVoice: Boolean = false) {
+fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, onMonitor: () -> Unit = {}, startVoice: Boolean = false) {
     val app = LocalContext.current.app
     val vm: ChatViewModel = viewModel(key = "chat_$projectId") { ChatViewModel(app, projectId) }
     val project by vm.project.collectAsState(initial = null)
@@ -280,7 +281,7 @@ fun ProjectScreen(projectId: Long, onBack: () -> Unit, onRecord: () -> Unit, sta
                 }
             }
             when {
-                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, startVoice, modifier = Modifier.weight(1f))
+                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, onMonitor, startVoice, modifier = Modifier.weight(1f))
                 tab == 1 -> TasksPane(vm, tasks, Modifier.weight(1f))
                 else -> FilesPane(vm, Modifier.weight(1f))
             }
@@ -340,6 +341,7 @@ private fun ChatPane(
     error: String?,
     pending: List<String>,
     onRecord: () -> Unit,
+    onMonitor: () -> Unit,
     startVoice: Boolean,
     modifier: Modifier,
 ) {
@@ -536,6 +538,14 @@ private fun ChatPane(
                         onClick = {
                             attachMenu = false
                             onRecord()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Monitor device (sensors)") },
+                        leadingIcon = { Icon(Icons.Outlined.Sensors, null) },
+                        onClick = {
+                            attachMenu = false
+                            onMonitor()
                         },
                     )
                     DropdownMenuItem(

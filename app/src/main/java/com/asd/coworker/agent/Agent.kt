@@ -186,7 +186,7 @@ class AgentRunner(private val app: CoworkerApp) {
         val candidates = if (job == Job.CHAT) {
             defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
                 builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) +
-                projectTools(app, projectId) + mcp.map { it.tool }
+                projectTools(app, projectId) + deviceTools(app, projectId) + mcp.map { it.tool }
         } else defaultTools(app, projectId) + memoryTools(app) + projectTools(app, projectId) + mcp.map { it.tool }
 
         val global = app.settings.toolAccess()
@@ -248,7 +248,8 @@ class AgentRunner(private val app: CoworkerApp) {
         if (!setup.onDevice) {
             appendLine("You can act on the phone when asked: alarms, timers, calendar, apps and links, drafting texts and emails")
             appendLine("(the user sends them), directions, torch, battery, scheduled tasks, workflows for the home-screen widget,")
-            appendLine("looking at photos, and creating agents and skills. Or simply chat and help plan when no action is needed.")
+            appendLine("looking at photos, calls (dialler), contacts, location, sensors, monitoring vibration/sound, listening,")
+            appendLine("media control, volume, and creating agents and skills. Or simply chat and help plan when no action is needed.")
             appendLine("Some tools need the user's approval; if they decline, accept it and carry on.")
         } else {
             appendLine("When the user attaches a photo, describe or answer about what you see in it.")

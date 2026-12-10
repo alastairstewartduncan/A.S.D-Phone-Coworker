@@ -279,6 +279,10 @@ private fun PhoneAccessCard() {
                 if (calendar) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
                 else OutlinedButton(onClick = { launcher.launch(Manifest.permission.READ_CALENDAR) }) { Text("Allow") }
             }
+            PermissionRow("Microphone", "Meetings, voice, listening and sound monitoring", Manifest.permission.RECORD_AUDIO)
+            PermissionRow("Contacts", "Find people to call or message", Manifest.permission.READ_CONTACTS)
+            PermissionRow("Location", "Where am I, and place triggers", Manifest.permission.ACCESS_FINE_LOCATION)
+            PermissionRow("Physical activity", "Step count in sensor readings", Manifest.permission.ACTIVITY_RECOGNITION)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Photos")
@@ -473,5 +477,21 @@ private fun UsageCard(vm: SettingsViewModel, state: SettingsState) {
     if (confirmReset) {
         ConfirmDialog("Reset token counters?", "All usage totals go back to zero. Chats and files aren't affected.", "Reset",
             onConfirm = { vm.resetUsage(); confirmReset = false }, onDismiss = { confirmReset = false })
+    }
+}
+
+@Composable
+private fun PermissionRow(title: String, why: String, permission: String) {
+    val context = LocalContext.current
+    fun check() = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+    var granted by remember { mutableStateOf(check()) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = check() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (granted) Icon(Icons.Outlined.CheckCircle, "Allowed", tint = MaterialTheme.colorScheme.primary)
+        else OutlinedButton(onClick = { launcher.launch(permission) }) { Text("Allow") }
     }
 }
