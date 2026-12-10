@@ -91,7 +91,14 @@ class NanoProvider : LlmProvider {
         if (jsonEnd <= jsonStart) return LlmResponse(text, emptyList(), 0, 0)
         val obj = runCatching { Http.json.parseToJsonElement(text.substring(jsonStart, jsonEnd + 1)).jsonObject }.getOrNull()
         val name = (obj?.get("name") as? JsonPrimitive)?.contentOrNull
-        if (obj == null || name.isNullOrBlank()) return LlmResponse(text, emptyList(), 0, 0)
+        if (obj == null || name.isNullOrBlank()) {
+            // A tool line that was cut off or garbled: don't show raw JSON to the user.
+            val before = text.substring(0, marker.range.first).trim()
+            return LlmResponse(
+                before.ifBlank { "I tried to use a tool but my reply was cut off. Try asking again more simply, or switch this chat to a cloud model for bigger tasks." },
+                emptyList(), 0, 0,
+            )
+        }
         val args = obj["args"] as? JsonObject ?: obj["arguments"] as? JsonObject ?: JsonObject(emptyMap())
         val before = text.substring(0, marker.range.first).trim()
         return LlmResponse(before, listOf(ToolCall("nano_${UUID.randomUUID().toString().take(8)}", name, args.toString())), 0, 0)
@@ -104,8 +111,25 @@ class NanoProvider : LlmProvider {
         appendLine("Tools:")
         tools.forEach { t ->
             val props = (t.schema["properties"] as? JsonObject)?.keys.orEmpty()
-            appendLine("- ${t.name}(${props.joinToString(", ")}): ${t.description.substringBefore(". ").trimEnd('.')}")
+            appendLine("- ${t.name}(${props.joinToString(", ")}): ${t.description.substringBefore(". ").trimEnd('.').take(90)}")
         }
+    }
+
+    /**
+     * Nano's window is about 4K tokens, too small for every tool. Send only the tools that match what the
+     * user is asking about now, plus any already used in this conversation.
+     */
+    private fun pickTools(request: LlmRequest): List<ToolSpec> {
+        if (request.tools.size <= MAX_TOOLS) return request.tools
+        fun words(t: String) = t.lowercase().split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in STOP }.map { it.take(5) }.toSet()
+        val latest = request.messages.lastOrNull { it.role == Role.USER }?.text.orEmpty()
+        val asked = words(latest)
+        val used = request.messages.flatMap { m -> m.toolCalls.map { it.name } + listOfNotNull(m.toolName) }.toSet()
+        val scored = request.tools.map { t ->
+            val w = words(t.name.replace('_', ' ') + " " + t.description)
+            t to (asked.count { it in w } + if (t.name in used) 5 else 0)
+        }
+        return scored.filter { it.second > 0 }.sortedByDescending { it.second }.take(MAX_TOOLS).map { it.first }
     }
 
     /** Flattens the conversation into one prompt that fits Nano's small window (newest turns kept). */
@@ -133,10 +157,11 @@ class NanoProvider : LlmProvider {
                     listOf(m.text.trim(), calls).filter { it.isNotBlank() }.joinToString("\n")
                         .takeIf { it.isNotBlank() }?.let { "Assistant: $it" }
                 }
-                Role.TOOL -> "Tool result (${m.toolName}): ${m.text.take(1_200)}"
+                Role.TOOL -> "Tool result (${m.toolName}): ${m.text.take(800)}"
             }
         }
-        val budget = if (request.tools.isEmpty()) 7_000 else 5_000
+        val tools = pickTools(request)
+        val budget = if (tools.isEmpty()) 6_000 else 3_000
         val kept = ArrayDeque<String>()
         var used = 0
         for (turn in turns.asReversed()) {
@@ -144,11 +169,11 @@ class NanoProvider : LlmProvider {
             kept.addFirst(turn.takeLast(budget))
             used += turn.length
         }
-        val system = request.system.take(1_800)
+        val system = request.system.take(if (tools.isEmpty()) 1_800 else 1_200)
         return buildString {
             appendLine(system)
             appendLine("You are running on the phone itself (Gemini Nano).")
-            if (request.tools.isNotEmpty()) append(toolGuide(request.tools))
+            if (tools.isNotEmpty()) append(toolGuide(tools))
             appendLine()
             kept.forEach { appendLine(it) }
             append("Assistant:")
@@ -162,5 +187,7 @@ class NanoProvider : LlmProvider {
 
     companion object {
         const val MODEL_ID = "gemini-nano"
+        private const val MAX_TOOLS = 6
+        private val STOP = setOf("the", "and", "can", "you", "tell", "please", "for", "with", "this", "that", "what", "how", "from", "into", "want", "need", "help", "make", "use", "get", "about", "the", "my", "and", "are", "will", "would")
     }
 }

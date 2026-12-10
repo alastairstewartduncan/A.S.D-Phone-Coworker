@@ -30,6 +30,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.asd.coworker.CoworkerApp
 import com.asd.coworker.R
+import com.asd.coworker.work.RouteService
 import com.asd.coworker.ai.Transcriber
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -108,6 +109,46 @@ fun deviceTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
             withContext(Dispatchers.IO) { Geocoder(app, Locale.UK).getFromLocation(loc.latitude, loc.longitude, 1)?.firstOrNull()?.getAddressLine(0) }
         }.getOrNull()
         "Lat %.5f, lng %.5f (±%.0f m)%s".format(loc.latitude, loc.longitude, loc.accuracy, address?.let { ". Near: $it" } ?: "")
+    },
+    tool(
+        "start_route_recording",
+        "Start recording a walk, run or ride with GPS (keeps going with the screen off) so it can be saved as a route.",
+        schema("name" to "Name for the route, e.g. Morning walk"),
+    ) { args ->
+        if (!has(app, Manifest.permission.ACCESS_FINE_LOCATION)) return@tool needs("precise location")
+        val current = RouteService.state.value
+        if (current.recording) return@tool "Already recording \"${current.name}\": ${RouteService.summary(current)}."
+        val name = args.optArg("name") ?: "Walk"
+        withContext(Dispatchers.Main) { RouteService.start(app, projectId, name) }
+        "Started recording \"$name\" with GPS. A notification shows the distance and has a Stop and save button. Ask me to stop when the walk is finished."
+    },
+    tool(
+        "stop_route_recording",
+        "Stop the GPS route recording and save it in the project as a GPX route file.",
+        schema(),
+    ) {
+        if (!RouteService.state.value.recording) {
+            return@tool RouteService.state.value.lastSaved?.let { "Nothing is recording. The last route was saved as $it." } ?: "Nothing is recording."
+        }
+        withContext(Dispatchers.Main) { RouteService.stop(app) }
+        val saved = withTimeoutOrNull(5_000) {
+            while (RouteService.state.value.recording) kotlinx.coroutines.delay(200)
+            RouteService.state.value
+        }
+        when {
+            saved == null -> "Stopping… the route will appear in routes/ shortly."
+            saved.lastSaved == null -> "Stopped, but too few GPS points were recorded to save a route."
+            else -> "Saved ${saved.lastSaved} (${saved.lastSummary}). It's a GPX file: share it to Google My Maps, OS Maps, Komoot, Strava or Garmin to use it as a route."
+        }
+    },
+    tool(
+        "route_status",
+        "Show how the current GPS route recording is going (distance, time, pace).",
+        schema(),
+    ) {
+        val s = RouteService.state.value
+        if (s.recording) "Recording \"${s.name}\": ${RouteService.summary(s)}."
+        else s.lastSaved?.let { "Not recording. Last route: $it (${s.lastSummary})." } ?: "Not recording."
     },
     tool(
         "read_sensors",
