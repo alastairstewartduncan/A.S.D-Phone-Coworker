@@ -71,7 +71,7 @@ object OnDeviceTranscriber {
             val status = recognizer.checkStatus()
             if (status == com.google.mlkit.genai.common.FeatureStatus.DOWNLOADABLE) {
                 onProgress("Downloading the on-device speech model…")
-                recognizer.download.collect { }
+                recognizer.download().collect { }
             } else if (status == com.google.mlkit.genai.common.FeatureStatus.UNAVAILABLE) {
                 throw IOException("On-device transcription isn't available on this phone. Update Android and the AICore app, or choose a cloud provider.")
             }
