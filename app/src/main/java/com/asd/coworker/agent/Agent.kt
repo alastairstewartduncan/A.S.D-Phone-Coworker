@@ -121,10 +121,16 @@ class AgentSetup(
     val counter: TokenCounter,
     /** Project knowledge, open tasks and meeting records, for the system prompt. */
     val context: String = "",
-)
+    /** Set when Auto chose the model: says which one actually answered. */
+    val chain: ChainProvider? = null,
+) {
+    val usedModel: JobModel get() = chain?.used ?: jobModel
+}
 
 /** Builds agents from settings, agent profiles and skills, and runs them for chat and scheduled tasks. */
 class AgentRunner(private val app: CoworkerApp) {
+    val router = AutoRouter(app)
+
     /** Memory items loaded with the last agent setup, for the system prompt. */
     @Volatile private var memory: List<String> = emptyList()
 
@@ -192,12 +198,36 @@ class AgentRunner(private val app: CoworkerApp) {
         hint: String? = null,
         asAgent: AgentProfile? = null,
         depth: Int = 0,
+        hasImages: Boolean = false,
     ): AgentSetup {
         val project = app.db.projects().get(projectId)
         val profile = asAgent ?: project?.agentId?.let { app.db.agents().get(it) }
-        val jobModel = resolveModel(job, profile, hint)
+        val choice = if (job == Job.CHAT && asAgent == null) app.settings.chatChoice(projectId) else null
+        val agentHasModel = !profile?.provider.isNullOrBlank() && !profile?.model.isNullOrBlank()
+        var chain: ChainProvider? = null
+        var jobModel: JobModel
+        if (job == Job.CHAT && choice == null && !agentHasModel && app.settings.autoModels()) {
+            // Auto: free first, stepping up only when the task needs it; falls through the list if one fails.
+            val task = com.asd.coworker.ai.ModelCatalog.classify(hint, hasImages)
+            val ranked = router.rank(task, isOnline())
+            if (ranked.isNotEmpty()) {
+                val first = ranked.first()
+                chain = router.chain(ranked) { next, why ->
+                    val m = ranked.firstOrNull { it.provider == next.provider && it.id == next.model }
+                    ModelRoutes.set(projectId, RouteInfo(next, m?.name ?: next.model, task, "Stepped up: ${why.take(60)}"))
+                }
+                jobModel = JobModel(first.provider, first.id)
+                ModelRoutes.set(projectId, RouteInfo(jobModel, first.name, task, router.reason(task, first)))
+            } else jobModel = resolveModel(job, profile, if (hasImages) null else hint)
+        } else if (choice != null) {
+            jobModel = if (choice.provider.style != ApiStyle.ON_DEVICE && !isOnline()) JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID) else choice
+            val name = com.asd.coworker.ai.ModelCatalog.find(jobModel.provider, jobModel.model)?.name ?: jobModel.model
+            ModelRoutes.set(projectId, RouteInfo(jobModel, name, com.asd.coworker.ai.TaskKind.CHAT, "Chosen for this chat"))
+        } else {
+            jobModel = resolveModel(job, profile, if (hasImages) null else hint)
+        }
         val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
-        val provider = providerFor(jobModel, job)
+        val provider = chain ?: providerFor(jobModel, job)
 
         val skillIds = (decodeIds(project?.skillIds) + decodeIds(profile?.skillIds)).distinct()
         val skills = if (skillIds.isEmpty()) emptyList() else app.db.skills().byIds(skillIds)
@@ -238,7 +268,7 @@ class AgentRunner(private val app: CoworkerApp) {
             counter = counter,
         )
         val context = projectContext(app, projectId, if (onDevice) 1_500 else 8_000)
-        return AgentSetup(agent, jobModel, profile, skills, onDevice, counter, context)
+        return AgentSetup(agent, jobModel, profile, skills, onDevice, counter, context, chain)
     }
 
     /** Saves what a run used so the chat, project and Settings can show it. */
@@ -247,8 +277,8 @@ class AgentRunner(private val app: CoworkerApp) {
             UsageRecord(
                 projectId = projectId,
                 source = source,
-                provider = setup.jobModel.provider.label,
-                model = setup.jobModel.model,
+                provider = setup.usedModel.provider.label,
+                model = setup.usedModel.model,
                 tokensIn = setup.counter.tokensIn,
                 tokensOut = setup.counter.tokensOut,
                 messageId = messageId,
@@ -406,7 +436,8 @@ class AgentRunner(private val app: CoworkerApp) {
     suspend fun chat(projectId: Long, userText: String, attachments: List<String> = emptyList(), approve: Approver = { false }) {
         val project = app.db.projects().get(projectId) ?: throw IllegalStateException("Project not found")
         app.db.messages().insert(ChatMsg(Role.USER, userText, attachments = attachments).toEntity(projectId))
-        val setup = agentFor(Job.CHAT, projectId, approve, hint = if (attachments.isEmpty()) userText else null)
+        val hasImages = attachments.any { Regex("\\.(jpe?g|png|webp|heic|gif|mp4|mov|3gp|webm)$", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        val setup = agentFor(Job.CHAT, projectId, approve, hint = userText, hasImages = hasImages)
         val history = withImages(projectId, trimHistory(app.db.messages().list(projectId).map { it.toChatMsg() }))
         var lastMessageId: Long? = null
         try {

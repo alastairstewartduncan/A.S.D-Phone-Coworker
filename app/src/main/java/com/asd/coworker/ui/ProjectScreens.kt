@@ -242,6 +242,7 @@ fun ProjectScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        ModelChip(projectId, Modifier.padding(top = 2.dp))
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },

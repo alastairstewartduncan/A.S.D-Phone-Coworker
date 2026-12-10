@@ -97,6 +97,16 @@ class BubbleService : Service() {
         }
         wm.addView(bubble, params)
         view = bubble
+        // Hide the bubble while the app itself is open, so it never covers the chat.
+        val handler = android.os.Handler(mainLooper)
+        val tick = object : Runnable {
+            override fun run() {
+                val v = view ?: return
+                v.visibility = if (app.inForeground) android.view.View.GONE else android.view.View.VISIBLE
+                handler.postDelayed(this, 600)
+            }
+        }
+        handler.post(tick)
     }
 
     private fun open() {

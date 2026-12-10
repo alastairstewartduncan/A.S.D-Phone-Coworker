@@ -1,14 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Speech bubble with a four-point spark: "agent you can talk to". -->
+<!-- A.S.D Coworker: a gradient speech bubble (talk to it) with a spark (it acts), circled by an orbit (it works around your phone). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <group android:rotation="-22" android:pivotX="54" android:pivotY="54">
+        <path
+            android:strokeColor="#993DDC97"
+            android:strokeWidth="1.6"
+            android:pathData="M22,54a32,11 0 1,0 64,0a32,11 0 1,0 -64,0" />
+    </group>
+    <path android:pathData="M36,32h36a8,8 0 0 1 8,8v22a8,8 0 0 1 -8,8H52l-11,9v-9h-5a8,8 0 0 1 -8,-8V40a8,8 0 0 1 8,-8z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30" android:startY="30"
+                android:endX="80" android:endY="78">
+                <item android:offset="0" android:color="#FF7C5CFF" />
+                <item android:offset="0.55" android:color="#FF4F7BFF" />
+                <item android:offset="1" android:color="#FF3DDC97" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#3DDC97"
-        android:pathData="M34,34h40a6,6 0,0 1,6 6v24a6,6 0,0 1,-6 6H50l-10,8v-8h-6a6,6 0,0 1,-6 -6V40a6,6 0,0 1,6 -6z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,39l3.2,9.3 9.3,3.2 -9.3,3.2 -3.2,9.3 -3.2,-9.3 -9.3,-3.2 9.3,-3.2z" />
     <path
-        android:fillColor="#0F1B2D"
-        android:pathData="M54,40l3,9 9,3 -9,3 -3,9 -3,-9 -9,-3 9,-3z" />
+        android:fillColor="#FFFFB547"
+        android:pathData="M70,36l1.2,3 3,1.2 -3,1.2 -1.2,3 -1.2,-3 -3,-1.2 3,-1.2z" />
+    <path
+        android:fillColor="#FF3DDC97"
+        android:pathData="M83.5,42m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0" />
 </vector>

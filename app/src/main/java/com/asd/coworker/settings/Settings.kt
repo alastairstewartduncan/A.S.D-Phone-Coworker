@@ -197,6 +197,36 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    // ---- Auto model choice (free first, step up by task) ----
+    private val autoKey = stringPreferencesKey("auto_models")
+    private val autoMaxKey = stringPreferencesKey("auto_max_tier")
+    private fun chatChoiceKey(projectId: Long) = stringPreferencesKey("chat_model_$projectId")
+
+    /** Auto picks the model for each message; on by default. */
+    suspend fun autoModels(): Boolean = context.dataStore.data.first()[autoKey] != "0"
+
+    /** The most capable tier Auto may step up to (keeps spend in check). */
+    suspend fun autoMaxTier(): com.asd.coworker.ai.Tier =
+        com.asd.coworker.ai.Tier.entries.firstOrNull { it.name == context.dataStore.data.first()[autoMaxKey] }
+            ?: com.asd.coworker.ai.Tier.BALANCED
+
+    suspend fun setAuto(enabled: Boolean, maxTier: com.asd.coworker.ai.Tier) {
+        context.dataStore.edit { it[autoKey] = if (enabled) "1" else "0"; it[autoMaxKey] = maxTier.name }
+    }
+
+    /** The model chosen for one chat or project, or null for Auto. */
+    suspend fun chatChoice(projectId: Long): JobModel? {
+        val raw = context.dataStore.data.first()[chatChoiceKey(projectId)] ?: return null
+        val provider = ProviderKind.entries.firstOrNull { it.name == raw.substringBefore('|') } ?: return null
+        return JobModel(provider, raw.substringAfter('|'))
+    }
+
+    suspend fun setChatChoice(projectId: Long, choice: JobModel?) {
+        context.dataStore.edit {
+            if (choice == null) it.remove(chatChoiceKey(projectId)) else it[chatChoiceKey(projectId)] = "${choice.provider.name}|${choice.model}"
+        }
+    }
+
     // ---- Daily nudges ----
     private val nudgeKey = stringPreferencesKey("nudges")
     private val nudgeTimeKey = stringPreferencesKey("nudge_time")

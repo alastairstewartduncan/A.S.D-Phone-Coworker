@@ -19,7 +19,10 @@ import java.util.UUID
  * Gemini Nano running on the phone through ML Kit's Prompt API (AICore).
  * Works offline. Limits: roughly a 4K-token window and foreground use only. Tools use a text protocol.
  */
-class NanoProvider : LlmProvider {
+class NanoProvider(
+    /** When another model can take over, a cut-off tool call is an error rather than a message. */
+    private val strict: Boolean = false,
+) : LlmProvider {
 
     private val model by lazy { Generation.getClient() }
 
@@ -94,6 +97,7 @@ class NanoProvider : LlmProvider {
         if (obj == null || name.isNullOrBlank()) {
             // A tool line that was cut off or garbled: don't show raw JSON to the user.
             val before = text.substring(0, marker.range.first).trim()
+            if (strict) throw IOException("Gemini Nano's reply was cut off")
             return LlmResponse(
                 before.ifBlank { "I tried to use a tool but my reply was cut off. Try asking again more simply, or switch this chat to a cloud model for bigger tasks." },
                 emptyList(), 0, 0,

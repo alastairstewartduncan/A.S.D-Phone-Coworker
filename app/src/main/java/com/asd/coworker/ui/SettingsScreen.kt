@@ -97,6 +97,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item { ModelGuideCard() }
             item { UsageCard(vm, state) }
             item {
                 Text("Model for each job", style = MaterialTheme.typography.titleMedium)
