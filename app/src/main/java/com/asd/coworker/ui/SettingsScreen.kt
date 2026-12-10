@@ -99,6 +99,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
         ) {
             item { UpdateCard() }
             item { ModelGuideCard() }
+            item { TravelKeysCard() }
             item { UsageCard(vm, state) }
             item {
                 Text("Model for each job", style = MaterialTheme.typography.titleMedium)

@@ -245,7 +245,7 @@ class AgentRunner(private val app: CoworkerApp) {
         val candidates = if (job == Job.CHAT) {
             defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
                 builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) +
-                projectTools(app, projectId) + deviceTools(app, projectId) + documentTools(app, projectId) +
+                projectTools(app, projectId) + deviceTools(app, projectId) + travelTools(app, projectId) + documentTools(app, projectId) +
                 com.asd.coworker.work.screenTools(app) + (if (depth == 0) teamTools(projectId, approve) else emptyList()) + mcp.map { it.tool }
         } else defaultTools(app, projectId) + memoryTools(app) + projectTools(app, projectId) + mcp.map { it.tool }
 
