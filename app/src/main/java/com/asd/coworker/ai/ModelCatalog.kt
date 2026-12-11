@@ -34,6 +34,13 @@ data class CatalogModel(
     val note: String = "",
 ) {
     val free get() = inPerM == 0.0 && outPerM == 0.0
+    /** e.g. "💷 Low cost · Cloud · sees photos · reliable actions" */
+    val typeLabel get() = buildString {
+        append("${tier.emoji} ${tier.label} · ")
+        append(when (provider) { ProviderKind.GEMINI_NANO -> "On this phone"; ProviderKind.LOCAL_SERVER -> "Home server"; else -> "Cloud" })
+        if (vision) append(" · sees photos")
+        if (goodTools) append(" · reliable actions")
+    }
     val priceLabel get() = if (free) "Free" else "\$%s in · \$%s out per 1M tokens".format(fmt(inPerM), fmt(outPerM))
     /** Rough cost of a typical chat turn (≈3,000 tokens in, 500 out) in pence. */
     val pencePerTurn get() = (3_000 * inPerM + 500 * outPerM) / 1_000_000 * 79
@@ -82,6 +89,35 @@ object ModelCatalog {
         CatalogModel(ProviderKind.OPENAI, "gpt-5.5", "GPT-5.5", Tier.BEST, 5.0, 30.0,
             vision = true, goodTools = true, bestFor = "Hard reasoning and long analysis"),
     )
+
+    /**
+     * What any model id is and is good for: from the list above, or worked out from its name
+     * (for models fetched from a provider). Returns "type" and "use case".
+     */
+    fun describe(provider: ProviderKind, id: String): Pair<String, String> {
+        find(provider, id)?.takeIf { it.id == id || it.id.isEmpty() }?.let { return it.typeLabel to it.bestFor }
+        val n = id.lowercase()
+        val where = when (provider) { ProviderKind.GEMINI_NANO -> "On this phone"; ProviderKind.LOCAL_SERVER -> "Home server"; else -> "Cloud" }
+        return when {
+            listOf("whisper", "transcribe", "speech", "stt").any { it in n } -> "🎙️ Speech-to-text · $where" to "Meeting and voice-note transcription"
+            listOf("tts", "audio-preview", "realtime").any { it in n } -> "🔊 Voice · $where" to "Spoken replies and live voice, not chat"
+            "embed" in n -> "🔎 Embeddings · $where" to "Project search ranking, not chat"
+            listOf("image", "dall-e", "imagen", "veo", "sora").any { it in n } -> "🖼️ Images/video · $where" to "Making pictures or video, not chat"
+            "moderation" in n || "guard" in n -> "🛡️ Safety filter · $where" to "Checking content, not chat"
+            listOf("opus", "gpt-5.5", "-pro", "o3", "o4", "deep-research", "ultra").any { it in n } ->
+                "🧠 Most capable · $where" to "Hard analysis, long documents, big agent tasks"
+            listOf("sonnet", "terra", "gpt-5.6", "gpt-5", "gpt-4.1", "gpt-4o", "pro", "large", "70b", "72b").any { it in n } &&
+                listOf("mini", "nano", "lite", "flash", "small").none { it in n } ->
+                "⚖️ Balanced · $where" to "Reports, plans, code and multi-step work"
+            listOf("haiku", "mini", "nano", "lite", "flash", "luna", "small", "8b", "7b", "3b", "1b").any { it in n } ->
+                "💷 Low cost · $where" to "Quick chat, phone actions, summaries, scheduled tasks"
+            provider == ProviderKind.LOCAL_SERVER || provider == ProviderKind.GEMINI_NANO -> "🆓 Free · $where" to "Private everyday chat"
+            else -> "💬 General · $where" to "General chat and writing"
+        }
+    }
+
+    /** Suggested models for a provider, for drop-downs. */
+    fun forProvider(provider: ProviderKind) = models.filter { it.provider == provider && it.id.isNotEmpty() }
 
     fun find(provider: ProviderKind, id: String) = models.firstOrNull { it.provider == provider && (it.id == id || it.id.isEmpty()) }
 

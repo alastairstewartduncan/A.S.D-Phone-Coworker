@@ -102,7 +102,7 @@ fun TranscriptionCard(state: SettingsState, vm: SettingsViewModel) {
                 }
             }
         }
-        OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        ModelIdField(provider, model, { model = it })
         Button(
             onClick = { vm.setTranscription(JobModel(provider, model)) },
             enabled = model.isNotBlank() && (provider != current.provider || model != current.model),
@@ -312,7 +312,7 @@ fun RoutingCard(state: SettingsState, vm: SettingsViewModel) {
                 }
             }
         }
-        OutlinedTextField(model, { model = it }, label = { Text("Quick model id (e.g. claude-haiku-5-5)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        ModelIdField(provider, model, { model = it }, label = "Quick model")
         Button(onClick = { vm.setRouting(enabled, JobModel(provider, model)) }, modifier = Modifier.align(Alignment.End)) { Text("Save") }
     }
 }

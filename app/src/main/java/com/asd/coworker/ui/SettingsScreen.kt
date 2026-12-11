@@ -212,29 +212,7 @@ private fun JobCard(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    OutlinedTextField(
-                        value = model,
-                        onValueChange = { model = it },
-                        label = { Text("Model") },
-                        singleLine = true,
-                        trailingIcon = {
-                            if (available.isNotEmpty()) {
-                                IconButton(onClick = { modelMenu = true }) { Icon(Icons.Filled.ArrowDropDown, "Choose model") }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DropdownMenu(
-                        expanded = modelMenu,
-                        onDismissRequest = { modelMenu = false },
-                        modifier = Modifier.heightIn(max = 360.dp),
-                    ) {
-                        available.forEach { id ->
-                            DropdownMenuItem(text = { Text(id) }, onClick = { model = id; modelMenu = false })
-                        }
-                    }
-                }
+                ModelIdField(provider, model, { model = it }, fetched = available, modifier = Modifier.weight(1f))
                 TextButton(onClick = { onFetch(provider) }, enabled = loading == null && isReady(configured[provider])) {
                     if (loading == provider) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Text("Fetch")
                 }

@@ -409,13 +409,7 @@ private fun AgentEditor(initial: AgentProfile, skills: List<Skill>, vm: AgentsVi
                     }
                 }
                 if (provider != null) {
-                    OutlinedTextField(
-                        model, { model = it },
-                        label = { Text("Model id") },
-                        placeholder = { Text("e.g. claude-sonnet-5-5") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    )
+                    ModelIdField(provider!!, model, { model = it }, modifier = Modifier.padding(top = 8.dp))
                 }
             }
             item {

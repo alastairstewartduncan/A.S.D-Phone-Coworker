@@ -60,12 +60,13 @@ private fun tierBrush(t: Tier) = when (t) {
 
 /** The small pill under a chat's title: which model answers, and why. Tap to choose. */
 @Composable
-fun ModelChip(projectId: Long, modifier: Modifier = Modifier) {
+fun ModelChip(projectId: Long, modifier: Modifier = Modifier, forceOpen: Boolean = false, onClosed: () -> Unit = {}) {
     val context = LocalContext.current
     val routes by ModelRoutes.last.collectAsState()
     var choice by remember { mutableStateOf<JobModel?>(null) }
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(projectId, open) { choice = context.app.settings.chatChoice(projectId) }
+    LaunchedEffect(forceOpen) { if (forceOpen) open = true }
     val route = routes[projectId]
     val label = when {
         choice != null -> ModelCatalog.find(choice!!.provider, choice!!.model)?.name ?: choice!!.model
@@ -82,9 +83,10 @@ fun ModelChip(projectId: Long, modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Filled.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(12.dp))
         Spacer(Modifier.width(4.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, "Switch model", tint = Color.White, modifier = Modifier.size(16.dp))
     }
-    if (open) ModelPickerDialog(projectId, route?.reason, onDismiss = { open = false })
+    if (open) ModelPickerDialog(projectId, route?.reason, onDismiss = { open = false; onClosed() })
 }
 
 @Composable
@@ -97,11 +99,16 @@ fun ModelPickerDialog(projectId: Long, lastReason: String?, onDismiss: () -> Uni
         choice = context.app.settings.chatChoice(projectId)
         available = runCatching { context.app.runner.router.available() }.getOrDefault(emptyList())
     }
-    fun pick(m: JobModel?) = scope.launch { context.app.settings.setChatChoice(projectId, m); onDismiss() }
+    fun pick(m: JobModel?) = scope.launch {
+        context.app.settings.setChatChoice(projectId, m)
+        val name = m?.let { ModelCatalog.find(it.provider, it.model)?.name ?: it.model } ?: "Auto"
+        android.widget.Toast.makeText(context, "Next replies in this chat use $name", android.widget.Toast.LENGTH_SHORT).show()
+        onDismiss()
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Model for this chat") },
+        title = { Text("Switch model for this chat") },
         text = {
             LazyColumn(Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
@@ -122,7 +129,7 @@ fun ModelPickerDialog(projectId: Long, lastReason: String?, onDismiss: () -> Uni
                         val id = ready?.id ?: m.id
                         ModelRow(
                             title = ready?.name ?: m.name,
-                            subtitle = m.bestFor + if (m.note.isNotBlank()) "\n${m.note}" else "",
+                            subtitle = m.typeLabel + "\n" + m.bestFor + if (m.note.isNotBlank()) "\n${m.note}" else "",
                             price = m.priceLabel + if (!m.free) " · ≈%.2fp a message".format(m.pencePerTurn) else "",
                             tier = tier,
                             selected = choice?.provider == m.provider && choice?.model == id,
@@ -213,6 +220,56 @@ fun ModelGuideCard() {
                 Text("List prices in US dollars, December 2026; they change often. A message ≈ 3,000 tokens in and 500 out.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
             }
+        }
+    }
+}
+
+/** A drop-down row for a model: its id, then its type and what it's good for. */
+@Composable
+fun ModelOptionText(provider: com.asd.coworker.settings.ProviderKind, id: String) {
+    val (type, use) = remember(provider, id) { ModelCatalog.describe(provider, id) }
+    Column(Modifier.padding(vertical = 2.dp)) {
+        Text(ModelCatalog.find(provider, id)?.takeIf { it.id == id }?.name?.let { "$it  ·  $id" } ?: id, fontWeight = FontWeight.SemiBold)
+        Text(type, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+        Text(use, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Model id box with a drop-down of suggested (and fetched) models, each showing type and use case. */
+@Composable
+fun ModelIdField(
+    provider: com.asd.coworker.settings.ProviderKind,
+    model: String,
+    onChange: (String) -> Unit,
+    label: String = "Model",
+    fetched: List<String> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
+    var open by remember { mutableStateOf(false) }
+    val options = remember(provider, fetched) {
+        (ModelCatalog.forProvider(provider).map { it.id } + fetched).distinct()
+    }
+    Column(modifier) {
+        Box {
+            androidx.compose.material3.OutlinedTextField(
+                value = model, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+                trailingIcon = {
+                    if (options.isNotEmpty()) androidx.compose.material3.IconButton(onClick = { open = true }) {
+                        Icon(androidx.compose.material.icons.Icons.Filled.ArrowDropDown, "Choose model")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            androidx.compose.material3.DropdownMenu(open, { open = false }, Modifier.heightIn(max = 420.dp)) {
+                options.forEach { id ->
+                    androidx.compose.material3.DropdownMenuItem(text = { ModelOptionText(provider, id) }, onClick = { onChange(id); open = false })
+                }
+            }
+        }
+        if (model.isNotBlank()) {
+            val (type, use) = remember(provider, model) { ModelCatalog.describe(provider, model) }
+            Text("$type — $use", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp))
         }
     }
 }

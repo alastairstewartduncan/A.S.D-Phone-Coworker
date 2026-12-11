@@ -60,6 +60,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.ClosedCaption
@@ -215,6 +216,7 @@ fun ProjectScreen(
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
+    var pickModel by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -242,7 +244,7 @@ fun ProjectScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        ModelChip(projectId, Modifier.padding(top = 2.dp))
+                        ModelChip(projectId, Modifier.padding(top = 2.dp), forceOpen = pickModel, onClosed = { pickModel = false })
                     }
                 },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
@@ -253,6 +255,11 @@ fun ProjectScreen(
                             DropdownMenuItem(
                                 text = { Text(if (isChat) "Name, agent & skills" else "Project, agent & skills") },
                                 onClick = { menuOpen = false; editing = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Switch model…") },
+                                leadingIcon = { Icon(Icons.Filled.AutoAwesome, null) },
+                                onClick = { menuOpen = false; pickModel = true },
                             )
                             DropdownMenuItem(
                                 text = { Text(if (speaking) "Stop reading replies aloud" else "Read replies aloud") },
