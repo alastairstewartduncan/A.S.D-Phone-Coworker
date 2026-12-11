@@ -37,8 +37,6 @@ class CoworkerApp : Application() {
 
     /** Asks the open app to navigate somewhere (from the share sheet, the Quick Settings tile…). */
     val navRequests = MutableStateFlow<NavRequest?>(null)
-    /** Set to open the Maps screen (from a tool or shortcut). */
-    val openMaps = MutableStateFlow(false)
 
     /** True while any of the app's screens is visible. */
     @Volatile var inForeground: Boolean = false

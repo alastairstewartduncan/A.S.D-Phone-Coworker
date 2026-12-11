@@ -90,8 +90,6 @@ dependencies {
 
     // Gemini Nano on-device (ML Kit GenAI Prompt API via AICore)
     implementation("com.google.mlkit:genai-prompt:1.0.0")
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
-    implementation("org.osmdroid:osmdroid-mapsforge:6.1.20")
     implementation("com.google.mlkit:genai-speech-recognition:1.0.0-beta1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

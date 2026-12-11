@@ -111,7 +111,6 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         when {
-            intent.getBooleanExtra("open_maps", false) -> app.openMaps.value = true
             intent.getBooleanExtra(EXTRA_VOICE_CHAT, false) -> lifecycleScope.launch {
                 app.navRequests.value = NavRequest(app.newChat(), voice = true)
             }
@@ -168,13 +167,7 @@ private fun AppNav() {
         }
     }
 
-    val openMaps by app.openMaps.collectAsState()
-    LaunchedEffect(openMaps) {
-        if (openMaps) { nav.navigate("maps") { launchSingleTop = true }; app.openMaps.value = false }
-    }
-
     NavHost(navController = nav, startDestination = "projects") {
-        composable("maps") { com.asd.coworker.maps.MapsScreen(onBack = { nav.popBackStack() }) }
         composable("projects") {
             ProjectsScreen(
                 onOpen = { nav.navigate("project/$it") },
@@ -184,7 +177,6 @@ private fun AppNav() {
                 onAgents = { nav.navigate("agents") },
                 onNewChat = { scope.launch { nav.navigate("project/${app.newChat()}") } },
                 onTemplates = { nav.navigate("templates") },
-                onMaps = { nav.navigate("maps") },
                 onVoiceChat = { scope.launch { nav.navigate("project/${app.newChat()}?voice=true") } },
                 onRecordMeeting = { projectId ->
                     scope.launch {

@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.Icon
@@ -79,7 +78,6 @@ fun ProjectsScreen(
     onNewChat: () -> Unit,
     onTemplates: () -> Unit,
     onVoiceChat: () -> Unit,
-    onMaps: () -> Unit = {},
     onRecordMeeting: (Long?) -> Unit,
     vm: ProjectsViewModel = viewModel(),
     templatesVm: TemplatesViewModel = viewModel(),
@@ -128,9 +126,6 @@ fun ProjectsScreen(
                         ActionTile("Workflows", Icons.Outlined.AccountTree, Brand.gradient(2), Modifier.weight(1f), onWorkflows, "${workflows.size}")
                         ActionTile("Agents & skills", Icons.Outlined.SmartToy, Brand.gradient(3), Modifier.weight(1f), onAgents, "${agents.size + skills.size}")
                         ActionTile("Schedules", Icons.Outlined.Schedule, Brand.gradient(4), Modifier.weight(1f), onSchedules)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ActionTile("Maps & travel", Icons.Outlined.Map, Brand.gradient(5), Modifier.weight(1f), onMaps)
                     }
                 }
             }
