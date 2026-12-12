@@ -168,27 +168,81 @@ object BrandStore {
         }
     }
 
+    /** Pulls the first complete {...} object out of a reply (ignoring code fences and chatter) and reads it leniently. */
+    private fun readObject(reply: String): kotlinx.serialization.json.JsonObject? {
+        val start = reply.indexOf('{').takeIf { it >= 0 } ?: return null
+        var depth = 0; var inString = false; var escape = false
+        for (i in start until reply.length) {
+            val c = reply[i]
+            if (inString) {
+                if (escape) escape = false else if (c == '\\') escape = true else if (c == '"') inString = false
+                continue
+            }
+            when (c) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> { depth--; if (depth == 0) return runCatching { Http.json.parseToJsonElement(reply.substring(start, i + 1)) as kotlinx.serialization.json.JsonObject }.getOrNull() }
+            }
+        }
+        return null
+    }
+
+    /** Any JSON value as text: strings as-is, lists joined with "; ", numbers and objects as written. */
+    private fun kotlinx.serialization.json.JsonObject.text(vararg keys: String): String? {
+        for (k in keys) {
+            val v = this[k] ?: this.entries.firstOrNull { it.key.equals(k, true) }?.value ?: continue
+            val t = when (v) {
+                is kotlinx.serialization.json.JsonPrimitive -> v.content
+                is kotlinx.serialization.json.JsonArray -> v.joinToString("; ") { (it as? kotlinx.serialization.json.JsonPrimitive)?.content ?: it.toString() }
+                else -> v.toString()
+            }.trim()
+            if (t.isNotEmpty() && t != "null") return t
+        }
+        return null
+    }
+
     /** Asks the AI to design (or refine) a brand pack from a description and any hints. */
     suspend fun buildWithAi(app: CoworkerApp, base: BrandPack, description: String, hints: String): BrandPack {
         val system = """
             You are a brand designer. Create a practical brand pack for business documents and apps.
-            Reply with ONLY a JSON object with these keys: name, primary, secondary, accent, text, background (hex colours like #1A2B3C),
-            headingFont, bodyFont (fonts available in Microsoft Word, e.g. Aptos, Calibri, Arial, Segoe UI, Georgia, Garamond, Verdana),
-            tagline, voice (2–3 sentences on tone of voice), footer (short document footer), rules (3–5 short do/don't rules separated by "; ").
+            Reply with ONLY one JSON object (no code fences, no other text) with these string keys:
+            "name", "primary", "secondary", "accent", "text", "background" (hex colours like "#1A2B3C"),
+            "headingFont", "bodyFont" (fonts available in Microsoft Word, e.g. Aptos, Calibri, Arial, Segoe UI, Georgia, Garamond, Verdana),
+            "tagline", "voice" (2–3 sentences on tone of voice), "footer" (short document footer),
+            "rules" (3–5 short do/don't rules in ONE string separated by "; ").
             Colours: primary for headings and key elements, secondary for sub-headings, accent sparingly for highlights;
             text must have at least 4.5:1 contrast on background. Respect any colours given in the hints (e.g. from the logo or website).
         """.trimIndent()
-        val user = "Current brand (refine it if it has values): ${Http.json.encodeToString(base.copy(logo = null))}\n\nWhat the user wants: $description\n\nHints:\n$hints"
-        val reply = app.runner.complete(system, user, "brand", 0, maxTokens = 900)
-        val json = reply.substring(reply.indexOf('{').coerceAtLeast(0), (reply.lastIndexOf('}') + 1).coerceAtLeast(1))
-        val made = Http.json.decodeFromString<BrandPack>(json)
-        fun hex(v: String, old: String) = if (Regex("^#[0-9A-Fa-f]{6}$").matches(v.trim())) v.trim().uppercase() else old
+        val user = "Current brand (refine it if it has values): ${Http.json.encodeToString(base.copy(logo = null))}\n\nWhat the user wants: $description\n\nHints:\n${hints.ifBlank { "(none)" }}"
+        var obj: kotlinx.serialization.json.JsonObject? = null
+        var lastError: Throwable? = null
+        for (attempt in 0..1) {
+            val prompt = if (attempt == 0) user else "$user\n\nYour last reply wasn't valid JSON. Reply with the JSON object only."
+            val reply = try {
+                app.runner.completeCapable(system, prompt, "brand", null, maxTokens = 1_500)
+            } catch (e: Exception) { lastError = e; continue }
+            obj = readObject(reply)
+            if (obj != null) break
+            lastError = IllegalStateException("The AI's reply wasn't a brand pack: ${reply.take(120)}")
+        }
+        val o = obj ?: throw IllegalStateException(lastError?.message ?: "The AI couldn't design the brand")
+        fun hex(v: String?, old: String): String {
+            val t = v?.trim()?.let { if (Regex("^[0-9A-Fa-f]{6}$").matches(it)) "#$it" else it } ?: return old
+            return if (Regex("^#[0-9A-Fa-f]{6}$").matches(t)) t.uppercase() else old
+        }
         return base.copy(
-            name = made.name.ifBlank { base.name },
-            primary = hex(made.primary, base.primary), secondary = hex(made.secondary, base.secondary), accent = hex(made.accent, base.accent),
-            text = hex(made.text, base.text), background = hex(made.background, base.background),
-            headingFont = made.headingFont.ifBlank { base.headingFont }, bodyFont = made.bodyFont.ifBlank { base.bodyFont },
-            tagline = made.tagline, voice = made.voice, footer = made.footer, rules = made.rules,
+            name = o.text("name") ?: base.name,
+            primary = hex(o.text("primary", "primaryColour", "primaryColor"), base.primary),
+            secondary = hex(o.text("secondary", "secondaryColour", "secondaryColor"), base.secondary),
+            accent = hex(o.text("accent", "accentColour", "accentColor"), base.accent),
+            text = hex(o.text("text", "textColour", "textColor"), base.text),
+            background = hex(o.text("background", "backgroundColour", "backgroundColor"), base.background),
+            headingFont = o.text("headingFont", "heading_font", "headingsFont") ?: base.headingFont,
+            bodyFont = o.text("bodyFont", "body_font") ?: base.bodyFont,
+            tagline = o.text("tagline") ?: base.tagline,
+            voice = o.text("voice", "toneOfVoice", "tone") ?: base.voice,
+            footer = o.text("footer") ?: base.footer,
+            rules = o.text("rules", "brandRules") ?: base.rules,
         )
     }
 }

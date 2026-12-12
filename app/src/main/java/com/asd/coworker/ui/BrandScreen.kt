@@ -190,7 +190,8 @@ private fun BrandEditor(start: BrandPack, onDone: () -> Unit) {
                         val cols = withContext(Dispatchers.IO) { BrandStore.logoColours(f) }
                         if (cols.isNotEmpty()) append("Logo colours (most used first): ${cols.joinToString(", ")}\n")
                     }
-                    if (website.isNotBlank()) append(BrandStore.websiteHints(website))
+                    if (website.isNotBlank()) append(runCatching { BrandStore.websiteHints(website) }
+                        .getOrElse { "(Couldn't read the website: ${it.message})" })
                 }
                 BrandStore.buildWithAi(context.app, b, describe.ifBlank { "Refine this brand so it looks professional and consistent." }, hints)
             }.onSuccess { b = it }.onFailure { Toast.makeText(context, "AI couldn't design it: ${it.message}", Toast.LENGTH_LONG).show() }

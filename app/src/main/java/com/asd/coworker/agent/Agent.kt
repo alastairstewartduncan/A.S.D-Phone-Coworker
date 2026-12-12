@@ -367,6 +367,23 @@ class AgentRunner(private val app: CoworkerApp) {
         return response.text
     }
 
+    /**
+     * For jobs that need a capable model and exact output (JSON, structured docs): if chat would run on Gemini Nano,
+     * use the best available cloud/Gemma/home model instead (stepping down the list if one fails).
+     */
+    suspend fun completeCapable(system: String, user: String, source: String, projectId: Long? = null, maxTokens: Int = 2_000): String {
+        val profile = projectId?.let { id -> app.db.projects().get(id)?.agentId?.let { app.db.agents().get(it) } }
+        val chosen = resolveModel(Job.CHAT, profile)
+        if (chosen.provider.style != ApiStyle.ON_DEVICE) return complete(system, user, source, projectId, maxTokens)
+        val ranked = router.rank(com.asd.coworker.ai.TaskKind.WRITING, isOnline()).filter { it.provider != ProviderKind.GEMINI_NANO }
+        if (ranked.isEmpty()) return complete(system, user, source, projectId, maxTokens)
+        val chain = router.chain(ranked) { _, _ -> }
+        val response = chain.complete(LlmRequest(ranked.first().id, system, listOf(ChatMsg(Role.USER, user)), emptyList(), maxTokens = maxTokens))
+        app.db.usage().insert(UsageRecord(projectId = projectId, source = source, provider = chain.used.provider.label, model = chain.used.model,
+            tokensIn = response.inputTokens, tokensOut = response.outputTokens))
+        return response.text
+    }
+
     /** Runs another agent on a task inside this project and returns its answer (a "team" helper). */
     private suspend fun runHelper(projectId: Long, agentName: String, task: String, approve: Approver): String {
         val all = app.db.agents().all()
