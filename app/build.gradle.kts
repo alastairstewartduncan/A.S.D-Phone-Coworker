@@ -46,6 +46,8 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        // LiteRT-LM (Gemma 4) is built with a newer Kotlin; its API is plain enough to use from this compiler.
+        freeCompilerArgs += listOf("-Xskip-metadata-version-check")
     }
     buildFeatures {
         compose = true
