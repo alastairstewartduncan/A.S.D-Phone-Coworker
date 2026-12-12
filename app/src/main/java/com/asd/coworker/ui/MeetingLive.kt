@@ -115,22 +115,36 @@ fun LiveMeetingPanel(rec: RecState, projectId: Long) {
             }
             when (tab) {
                 0 -> {
-                    val scroll = rememberScrollState()
-                    LaunchedEffect(rec.lines.size, rec.partial, rec.parts.size) { scroll.animateScrollTo(scroll.maxValue) }
-                    Column(Modifier.heightIn(min = 160.dp, max = 360.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (rec.lines.isEmpty() && rec.partial.isBlank() && rec.transcript.isBlank()) {
-                            Text("Nothing heard yet. Hold the phone near whoever's speaking.", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (rec.lines.isNotEmpty()) rec.lines.forEach { l ->
-                            Row {
-                                Text(stamp(l.atMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.width(44.dp).padding(top = 2.dp))
-                                Text(l.text, style = MaterialTheme.typography.bodyMedium)
+                    // A lazy list: only visible lines are drawn, so long meetings stay smooth.
+                    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+                    val count = rec.lines.size
+                    LaunchedEffect(count) { if (count > 0) list.animateScrollToItem(count) }
+                    if (rec.lines.isEmpty() && rec.partial.isBlank() && rec.parts.none { !it.isNullOrBlank() }) {
+                        Text("Nothing heard yet. Hold the phone near whoever's speaking.", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.foundation.lazy.LazyColumn(
+                        state = list,
+                        modifier = Modifier.fillMaxWidth().height(320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (rec.lines.isNotEmpty()) {
+                            items(rec.lines.size, key = { it }) { i ->
+                                val l = rec.lines[i]
+                                Row {
+                                    Text(stamp(l.atMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.width(44.dp).padding(top = 2.dp))
+                                    Text(l.text, style = MaterialTheme.typography.bodyMedium)
+                                }
                             }
-                        } else if (rec.transcript.isNotBlank()) Text(rec.transcript, style = MaterialTheme.typography.bodyMedium)
-                        if (rec.partial.isNotBlank()) Text(rec.partial, fontStyle = FontStyle.Italic,
-                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 44.dp))
+                        } else {
+                            items(rec.parts.size, key = { "p$it" }) { i ->
+                                rec.parts[i]?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                            }
+                        }
+                        item(key = "partial") {
+                            PartialLine(rec.partial)
+                        }
                     }
                 }
                 1 -> {
@@ -160,6 +174,13 @@ fun LiveMeetingPanel(rec: RecState, projectId: Long) {
             }
         }
     }
+}
+
+/** The words being heard right now; kept separate so only this line redraws as people speak. */
+@Composable
+private fun PartialLine(partial: String) {
+    if (partial.isNotBlank()) Text(partial, fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 44.dp))
 }
 
 /** A question box with answers listed underneath. */

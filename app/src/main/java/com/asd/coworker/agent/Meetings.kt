@@ -235,7 +235,11 @@ object MeetingNotes {
 
     /** Ask anything about a meeting (during it or after), answered from the notes and transcript. */
     suspend fun ask(app: CoworkerApp, projectId: Long, folder: String?, question: String, liveTranscript: String? = null, notes: String = ""): String {
-        val transcript = fitTranscript(app, projectId, liveTranscript ?: folder?.let { transcriptFor(app, projectId, it) }.orEmpty())
+        val onDevice = app.runner.chatIsOnDevice(projectId)
+        val transcript = if (liveTranscript != null) {
+            // During the meeting: answer fast from the recent conversation (one AI call, never a pass over everything).
+            liveTranscript.takeLast(if (onDevice) 6_000 else 60_000)
+        } else fitTranscript(app, projectId, folder?.let { transcriptFor(app, projectId, it) }.orEmpty())
         val saved = notes.ifBlank { folder?.let { runCatching { app.files.read(projectId, "$it/notes.md", 20_000) }.getOrDefault("") }.orEmpty() }
         return app.runner.complete(
             "Answer questions about a meeting using its notes and transcript, plus the project background. Be brief and specific; say if it wasn't discussed.",

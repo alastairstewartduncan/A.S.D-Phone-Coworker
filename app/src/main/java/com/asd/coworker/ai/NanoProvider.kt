@@ -1,5 +1,6 @@
 package com.asd.coworker.ai
 
+import kotlinx.coroutines.sync.withLock
 import com.google.mlkit.genai.common.FeatureStatus
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -19,6 +20,9 @@ import java.util.UUID
  * Gemini Nano running on the phone through ML Kit's Prompt API (AICore).
  * Works offline. Limits: roughly a 4K-token window and foreground use only. Tools use a text protocol.
  */
+/** AICore runs one Gemini Nano request at a time: queue them instead of overlapping. */
+val onDeviceGate = kotlinx.coroutines.sync.Mutex()
+
 class NanoProvider(
     /** When another model can take over, a cut-off tool call is an error rather than a message. */
     private val strict: Boolean = false,
@@ -47,7 +51,9 @@ class NanoProvider(
         }
     }
 
-    override suspend fun complete(request: LlmRequest): LlmResponse {
+    override suspend fun complete(request: LlmRequest): LlmResponse = onDeviceGate.withLock { completeNow(request) }
+
+    private suspend fun completeNow(request: LlmRequest): LlmResponse {
         if (model.checkStatus() != FeatureStatus.AVAILABLE) {
             throw IOException("Gemini Nano isn't ready. Open Settings → On-device (Gemini Nano) and tap Check / download.")
         }

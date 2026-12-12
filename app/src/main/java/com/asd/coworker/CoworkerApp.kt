@@ -69,6 +69,7 @@ class CoworkerApp : Application() {
         Notifications.createChannels(this)
         TriggerManager.sync(this)
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { com.asd.coworker.work.CrashReporter.checkExitReasons(this@CoworkerApp) }
             runCatching { com.asd.coworker.work.PrepWorker.schedule(this@CoworkerApp, com.asd.coworker.work.ProactiveSettings.prepOn(this@CoworkerApp)) }
         }
         if (prefs.getBoolean("bubble", false) && android.provider.Settings.canDrawOverlays(this)) {

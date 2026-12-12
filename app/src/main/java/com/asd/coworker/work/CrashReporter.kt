@@ -44,6 +44,47 @@ object CrashReporter {
         dir(context).listFiles()?.sortedByDescending { it.name }?.drop(10)?.forEach { it.delete() }
     }
 
+    /**
+     * Android also records why the app's process ended (native crash, freeze/ANR, killed for memory). The Java crash
+     * handler can't see those, so on each launch we turn any new ones into reports too (Android 11+).
+     */
+    fun checkExitReasons(context: Context) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val prefs = context.getSharedPreferences("crashes", Context.MODE_PRIVATE)
+        val last = prefs.getLong("exit_checked", System.currentTimeMillis() - 86_400_000L)
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val reasons = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 10) }.getOrDefault(emptyList())
+        var newest = last
+        for (r in reasons) {
+            if (r.timestamp <= last) continue
+            newest = maxOf(newest, r.timestamp)
+            val kind = when (r.reason) {
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "Native crash (in a library such as the on-device AI or speech engine)"
+                android.app.ApplicationExitInfo.REASON_ANR -> "App froze (not responding)"
+                android.app.ApplicationExitInfo.REASON_LOW_MEMORY -> "Closed by Android to free memory"
+                android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "Closed by Android for using too much CPU or battery"
+                android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE -> "Failed to start"
+                else -> null // normal exits, and Java crashes (already reported by the handler)
+            } ?: continue
+            val trace = runCatching { r.traceInputStream?.bufferedReader()?.use { it.readText() } }.getOrNull()?.take(15_000)
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.UK).format(Date(r.timestamp))
+            val report = buildString {
+                appendLine("A.S.D Coworker crash report")
+                appendLine("Time: $time")
+                appendLine("App build: ${info.longVersionCode} (${info.versionName})")
+                appendLine("Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                appendLine("What happened: $kind")
+                appendLine()
+                appendLine("Details: ${r.description ?: "-"}")
+                appendLine("Memory: ${r.pss / 1024} MB PSS, ${r.rss / 1024} MB RSS · importance ${r.importance}")
+                trace?.let { appendLine(); appendLine("Trace:"); append(it) }
+            }
+            File(dir(context), "crash-${r.timestamp}.txt").writeText(report)
+        }
+        prefs.edit().putLong("exit_checked", newest.coerceAtLeast(last)).apply()
+    }
+
     fun reports(context: Context): List<File> = dir(context).listFiles()?.sortedByDescending { it.name }.orEmpty()
 
     /** Reports not yet shown to the user. */

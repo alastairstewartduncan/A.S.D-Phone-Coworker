@@ -66,7 +66,9 @@ data class RecState(
     val myNotes: String = "",
 ) {
     fun elapsed(now: Long = System.currentTimeMillis()) = accumulated + if (recording && !paused) now - since else 0
-    val transcript: String get() = if (lines.isNotEmpty()) lines.joinToString("\n") { it.text } else parts.filterNotNull().joinToString(" ").trim()
+    /** Built once per state, not on every read (the screen reads it often during a meeting). */
+    val transcript: String by lazy { if (lines.isNotEmpty()) lines.joinToString("\n") { it.text } else parts.filterNotNull().joinToString(" ").trim() }
+    val transcriptLength: Int get() = if (lines.isNotEmpty()) lines.sumOf { it.text.length + 1 } else transcript.length
     val done: Boolean get() = !recording && pending == 0 && (lines.isNotEmpty() || parts.isNotEmpty() || myNotes.isNotBlank())
 }
 
@@ -190,15 +192,20 @@ class RecordingService : Service() {
         return ok || !_state.value.recording
     }
 
+    private var lastWriteAt = 0L
+    private val advisingNow = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private suspend fun onLine(text: String) {
         val s = _state.value
         _state.update { it.copy(lines = it.lines + TLine(s.elapsed(), text), partial = "", heardAt = System.currentTimeMillis(), status = null) }
-        writeTranscript()
         val now = System.currentTimeMillis()
+        // Save at most every 5 seconds (the file is rewritten whole), and always at the end.
+        if (now - lastWriteAt > 5_000) { lastWriteAt = now; writeTranscript() }
         val st = _state.value
-        if (st.liveAssist && st.transcript.length - lastAdvisedChars >= 600 && now - lastAdviceAt > 90_000) {
+        if (st.liveAssist && st.transcriptLength - lastAdvisedChars >= 600 && now - lastAdviceAt > 90_000) {
             lastAdviceAt = now
-            advise(force = false)
+            // Never make the microphone wait for the AI: advice runs alongside.
+            scope.launch { advise(force = false) }
         } else updateNotification(text.takeLast(160))
     }
 
@@ -278,10 +285,11 @@ class RecordingService : Service() {
             st.copy(parts = parts, pending = (st.pending - 1).coerceAtLeast(0))
         }
         writeTranscript()
-        if (_state.value.liveAssist && _state.value.recording && (index + 1) % 6 == 0) advise(force = false)
+        if (_state.value.liveAssist && _state.value.recording && (index + 1) % 6 == 0) scope.launch { advise(force = false) }
         else if (_state.value.recording) updateNotification(_state.value.transcript.takeLast(160).ifBlank { "Recording…" })
     }
 
+    @Synchronized
     private fun writeTranscript() {
         val s = _state.value
         val folder = s.folder ?: return
@@ -294,13 +302,18 @@ class RecordingService : Service() {
     private suspend fun advise(force: Boolean) {
         val s = _state.value
         val transcript = s.transcript
-        if (transcript.isBlank() || s.advising) return
+        if (transcript.isBlank()) return
         if (!force && transcript.length - lastAdvisedChars < 300) return
+        if (!advisingNow.compareAndSet(false, true)) return // one piece of advice at a time
         lastAdvisedChars = transcript.length
         _state.update { it.copy(advising = true) }
-        val advice = runCatching {
-            MeetingAdvisor.advise(app, s.projectId, s.agenda, transcript, s.elapsed() / 60_000, s.plannedMin)
-        }.getOrElse { "Couldn't get advice: ${it.message}" }
+        val advice = try {
+            runCatching {
+                MeetingAdvisor.advise(app, s.projectId, s.agenda, transcript, s.elapsed() / 60_000, s.plannedMin)
+            }.getOrElse { "Couldn't get advice: ${it.message}" }
+        } finally {
+            advisingNow.set(false)
+        }
         _state.update { it.copy(advice = advice, adviceAt = System.currentTimeMillis(), advising = false) }
         val ask = advice.substringAfter("Ask next", "").lineSequence().drop(1).firstOrNull { it.isNotBlank() }?.trim()
         updateNotification(ask?.let { "Ask: ${it.trimStart('-', '*', ' ', '1', '.', ')')}" } ?: advice.take(160))
