@@ -172,6 +172,8 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
             items(ProviderKind.entries, key = { "p_" + it.name }) { kind ->
                 if (kind.style == ApiStyle.ON_DEVICE) {
                     NanoCard(state.nanoStatus, state.nanoBusy, onCheck = { vm.checkNano() })
+                } else if (kind.style == ApiStyle.LITERT) {
+                    GemmaCard()
                 } else {
                     val saved = state.providers[kind]
                     if (saved != null) ProviderCard(saved, onSave = { vm.saveProvider(it) })
@@ -217,7 +219,7 @@ private fun JobCard(
                         DropdownMenuItem(
                             text = { Text(kind.label + if (isReady(configured[kind])) "" else "  (no key)") },
                             onClick = {
-                                if (kind != provider) model = if (kind.style == ApiStyle.ON_DEVICE) NanoProvider.MODEL_ID else ""
+                                if (kind != provider) model = when (kind.style) { ApiStyle.ON_DEVICE -> NanoProvider.MODEL_ID; ApiStyle.LITERT -> "gemma-4-e2b"; else -> "" }
                                 provider = kind
                                 providerMenu = false
                             },

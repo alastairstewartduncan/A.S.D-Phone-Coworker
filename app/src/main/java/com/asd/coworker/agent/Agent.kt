@@ -170,19 +170,25 @@ class AgentRunner(private val app: CoworkerApp) {
             app.settings.fastModel()?.let { fast -> if (isSimple(hint) || overBudget()) jobModel = fast }
         }
         val onDevice = jobModel.provider.style == ApiStyle.ON_DEVICE
-        if (onDevice && job == Job.SCHEDULED) {
+        if ((onDevice || jobModel.provider.style == ApiStyle.LITERT) && job == Job.SCHEDULED && jobModel.provider.style == ApiStyle.ON_DEVICE) {
             throw IllegalStateException(
                 "Gemini Nano only runs while the app is open (an Android rule). Choose a cloud or home-server model for Scheduled tasks in Settings."
             )
         }
-        if (job == Job.CHAT && !onDevice && !isOnline()) {
-            jobModel = JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID)
+        if (job == Job.CHAT && !onDevice && jobModel.provider.style != ApiStyle.LITERT && !isOnline()) {
+            jobModel = offlineModel()
         }
         return jobModel
     }
 
+    /** With no signal: Gemma 4 if it's downloaded (bigger window, better at tools), otherwise Gemini Nano. */
+    fun offlineModel(): JobModel =
+        com.asd.coworker.ai.GemmaModels.preferred(app)?.let { JobModel(ProviderKind.GEMMA_LOCAL, it.id) }
+            ?: JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID)
+
     private suspend fun providerFor(jobModel: JobModel, job: Job): LlmProvider {
         if (jobModel.provider.style == ApiStyle.ON_DEVICE) return NanoProvider()
+        if (jobModel.provider.style == ApiStyle.LITERT) return com.asd.coworker.ai.GemmaProvider()
         val settings = app.settings.provider(jobModel.provider)
         if (jobModel.provider.keyRequired && settings.apiKey.isBlank()) {
             throw IllegalStateException("No API key for ${jobModel.provider.label}. Add one in Settings.")
@@ -220,7 +226,7 @@ class AgentRunner(private val app: CoworkerApp) {
                 ModelRoutes.set(projectId, RouteInfo(jobModel, first.name, task, router.reason(task, first)))
             } else jobModel = resolveModel(job, profile, if (hasImages) null else hint)
         } else if (choice != null) {
-            jobModel = if (choice.provider.style != ApiStyle.ON_DEVICE && !isOnline()) JobModel(ProviderKind.GEMINI_NANO, NanoProvider.MODEL_ID) else choice
+            jobModel = if (choice.provider.style != ApiStyle.ON_DEVICE && choice.provider.style != ApiStyle.LITERT && !isOnline()) offlineModel() else choice
             val name = com.asd.coworker.ai.ModelCatalog.find(jobModel.provider, jobModel.model)?.name ?: jobModel.model
             ModelRoutes.set(projectId, RouteInfo(jobModel, name, com.asd.coworker.ai.TaskKind.CHAT, "Chosen for this chat"))
         } else {

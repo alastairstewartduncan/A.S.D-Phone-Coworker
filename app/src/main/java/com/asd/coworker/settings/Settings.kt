@@ -19,7 +19,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class ApiStyle { ANTHROPIC, OPENAI, ON_DEVICE }
+enum class ApiStyle { ANTHROPIC, OPENAI, ON_DEVICE, LITERT }
 
 /** Providers the app can talk to. Anything OpenAI-compatible can be added by base URL. */
 enum class ProviderKind(
@@ -34,6 +34,7 @@ enum class ProviderKind(
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", ApiStyle.OPENAI, true),
     LOCAL_SERVER("Ollama / LM Studio (home server)", "http://100.64.0.1:11434/v1", ApiStyle.OPENAI, false),
     GEMINI_NANO("On-device (Gemini Nano)", "", ApiStyle.ON_DEVICE, false),
+    GEMMA_LOCAL("On-device (Gemma 4)", "", ApiStyle.LITERT, false),
 }
 
 /** Each kind of work gets its own provider + model, like the A.S.D apps' AI settings. */

@@ -83,6 +83,7 @@ class AutoRouter(private val app: CoworkerApp) {
         val list = ModelCatalog.models.mapNotNull { m ->
             when {
                 m.provider == ProviderKind.GEMINI_NANO -> m.takeIf { nanoAvailable() }
+                m.provider == ProviderKind.GEMMA_LOCAL -> m.takeIf { com.asd.coworker.ai.GemmaModels.file(app, m.id) != null }
                 m.provider == ProviderKind.LOCAL_SERVER -> homeModel?.let { m.copy(id = it, name = "Home server · $it") }
                 providers[m.provider]?.apiKey.isNullOrBlank() -> null
                 else -> m
@@ -100,7 +101,7 @@ class AutoRouter(private val app: CoworkerApp) {
     /** The models to try for this task, best fit first (cheapest that can do it, then stepping up). */
     suspend fun rank(task: TaskKind, online: Boolean): List<CatalogModel> {
         val maxTier = app.settings.autoMaxTier()
-        val all = available().filter { online || it.provider == ProviderKind.GEMINI_NANO || it.provider == ProviderKind.LOCAL_SERVER }
+        val all = available().filter { online || it.provider == ProviderKind.GEMINI_NANO || it.provider == ProviderKind.GEMMA_LOCAL || it.provider == ProviderKind.LOCAL_SERVER }
         val fits = all.filter { m ->
             when (task) {
                 TaskKind.CHAT -> true
@@ -128,6 +129,7 @@ class AutoRouter(private val app: CoworkerApp) {
         val entries = picked.mapIndexed { i, m ->
             val jm = JobModel(m.provider, m.id)
             val provider: LlmProvider = if (m.provider == ProviderKind.GEMINI_NANO) NanoProvider(strict = i < picked.size - 1)
+                else if (m.provider == ProviderKind.GEMMA_LOCAL) com.asd.coworker.ai.GemmaProvider(strict = i < picked.size - 1)
                 else Providers.create(app.settings.provider(m.provider))
             jm to provider
         }

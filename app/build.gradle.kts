@@ -90,6 +90,8 @@ dependencies {
 
     // Gemini Nano on-device (ML Kit GenAI Prompt API via AICore)
     implementation("com.google.mlkit:genai-prompt:1.0.0")
+    // Gemma 4 on the phone. 0.19.x: 0.20+ is compiled for Java 25, which this build's D8 can't read yet.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("com.google.mlkit:genai-speech-recognition:1.0.0-beta1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

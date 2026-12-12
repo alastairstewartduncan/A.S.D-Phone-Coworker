@@ -37,7 +37,7 @@ data class CatalogModel(
     /** e.g. "💷 Low cost · Cloud · sees photos · reliable actions" */
     val typeLabel get() = buildString {
         append("${tier.emoji} ${tier.label} · ")
-        append(when (provider) { ProviderKind.GEMINI_NANO -> "On this phone"; ProviderKind.LOCAL_SERVER -> "Home server"; else -> "Cloud" })
+        append(when (provider) { ProviderKind.GEMINI_NANO, ProviderKind.GEMMA_LOCAL -> "On this phone"; ProviderKind.LOCAL_SERVER -> "Home server"; else -> "Cloud" })
         if (vision) append(" · sees photos")
         if (goodTools) append(" · reliable actions")
     }
@@ -57,6 +57,14 @@ object ModelCatalog {
             vision = true, goodTools = false,
             bestFor = "Quick questions, rewording and short replies, offline and private",
             note = "Small 4K window; only while the app is open; weak at multi-step actions"),
+        CatalogModel(ProviderKind.GEMMA_LOCAL, "gemma-4-e2b", "Gemma 4 E2B (on this phone)", Tier.FREE, 0.0, 0.0,
+            vision = true, goodTools = true,
+            bestFor = "Offline and private: chat, phone actions, photos and summaries with a 16K window",
+            note = "2.6 GB download; fast on the phone's GPU"),
+        CatalogModel(ProviderKind.GEMMA_LOCAL, "gemma-4-e4b", "Gemma 4 E4B (on this phone)", Tier.FREE, 0.0, 0.0,
+            vision = true, goodTools = true,
+            bestFor = "Offline and private, better reasoning: notes, drafting, multi-step phone actions",
+            note = "3.7 GB download; a little slower than E2B"),
         CatalogModel(ProviderKind.LOCAL_SERVER, "", "Your home server (Ollama / LM Studio)", Tier.FREE, 0.0, 0.0,
             vision = false, goodTools = true,
             bestFor = "Private, unlimited chat and summaries when you're on your home network or Tailscale",
@@ -97,7 +105,7 @@ object ModelCatalog {
     fun describe(provider: ProviderKind, id: String): Pair<String, String> {
         find(provider, id)?.takeIf { it.id == id || it.id.isEmpty() }?.let { return it.typeLabel to it.bestFor }
         val n = id.lowercase()
-        val where = when (provider) { ProviderKind.GEMINI_NANO -> "On this phone"; ProviderKind.LOCAL_SERVER -> "Home server"; else -> "Cloud" }
+        val where = when (provider) { ProviderKind.GEMINI_NANO, ProviderKind.GEMMA_LOCAL -> "On this phone"; ProviderKind.LOCAL_SERVER -> "Home server"; else -> "Cloud" }
         return when {
             listOf("whisper", "transcribe", "speech", "stt").any { it in n } -> "🎙️ Speech-to-text · $where" to "Meeting and voice-note transcription"
             listOf("tts", "audio-preview", "realtime").any { it in n } -> "🔊 Voice · $where" to "Spoken replies and live voice, not chat"
@@ -111,7 +119,7 @@ object ModelCatalog {
                 "⚖️ Balanced · $where" to "Reports, plans, code and multi-step work"
             listOf("haiku", "mini", "nano", "lite", "flash", "luna", "small", "8b", "7b", "3b", "1b").any { it in n } ->
                 "💷 Low cost · $where" to "Quick chat, phone actions, summaries, scheduled tasks"
-            provider == ProviderKind.LOCAL_SERVER || provider == ProviderKind.GEMINI_NANO -> "🆓 Free · $where" to "Private everyday chat"
+            provider == ProviderKind.LOCAL_SERVER || provider == ProviderKind.GEMINI_NANO || provider == ProviderKind.GEMMA_LOCAL -> "🆓 Free · $where" to "Private everyday chat"
             else -> "💬 General · $where" to "General chat and writing"
         }
     }

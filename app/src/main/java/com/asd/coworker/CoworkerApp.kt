@@ -60,6 +60,7 @@ class CoworkerApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.asd.coworker.work.CrashReporter.install(this)
+        com.asd.coworker.ai.GemmaEngine.appContext = this
         db = AppDatabase.build(this)
         com.asd.coworker.ui.ApprovalBroker.app = this
         settings = SettingsRepository(this)

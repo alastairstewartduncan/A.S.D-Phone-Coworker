@@ -24,6 +24,7 @@ object Providers {
         ApiStyle.ANTHROPIC -> AnthropicProvider(settings)
         ApiStyle.OPENAI -> OpenAiCompatProvider(settings)
         ApiStyle.ON_DEVICE -> NanoProvider()
+        ApiStyle.LITERT -> GemmaProvider()
     }
 }
 

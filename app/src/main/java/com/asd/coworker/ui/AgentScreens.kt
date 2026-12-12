@@ -403,6 +403,7 @@ private fun AgentEditor(initial: AgentProfile, skills: List<Skill>, vm: AgentsVi
                             DropdownMenuItem(text = { Text(kind.label) }, onClick = {
                                 provider = kind
                                 if (kind == ProviderKind.GEMINI_NANO) model = "gemini-nano"
+                                if (kind == ProviderKind.GEMMA_LOCAL) model = "gemma-4-e2b"
                                 providerMenu = false
                             })
                         }
