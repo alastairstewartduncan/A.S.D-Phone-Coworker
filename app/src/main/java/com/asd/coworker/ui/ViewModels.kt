@@ -328,10 +328,12 @@ class ChatViewModel(private val app: CoworkerApp, private val projectId: Long) :
             val md = app.files.read(projectId, path, 500_000)
             val base = path.substringAfterLast('/').substringBeforeLast('.')
             val title = base.replace('_', ' ').replace('-', ' ')
-            val out = if (format == "docx") {
-                "exports/$base.docx".also { app.files.writeBytes(projectId, it, com.asd.coworker.data.Exporter.toDocx(md, title)) }
-            } else {
-                "exports/$base.pdf".also { com.asd.coworker.data.Exporter.toPdf(md, title, app.files.resolve(projectId, it)) }
+            val brand = com.asd.coworker.data.BrandStore.forProject(app, projectId)
+            val logo = com.asd.coworker.data.BrandStore.logoFile(app, brand)
+            val out = when (format) {
+                "docx" -> "exports/$base.docx".also { app.files.writeBytes(projectId, it, com.asd.coworker.data.Exporter.toDocx(md, title, brand, logo)) }
+                "html" -> "exports/$base.html".also { app.files.write(projectId, it, com.asd.coworker.data.Exporter.toHtml(md, title, brand, logo)) }
+                else -> "exports/$base.pdf".also { com.asd.coworker.data.Exporter.toPdf(md, title, app.files.resolve(projectId, it), brand, logo) }
             }
             withContext(Dispatchers.Main) { shareFile(out) }
             refreshFiles()

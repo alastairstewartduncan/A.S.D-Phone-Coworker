@@ -265,6 +265,7 @@ class NotificationTriggerService : NotificationListenerService() {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
         }.getOrDefault(sbn.packageName)
         scope.launch {
+            runCatching { EmailWatch.onNotification(applicationContext, sbn.packageName, appLabel, title, text) }
             applicationContext.app.db.triggers().enabled().filter { it.type == TriggerTypes.NOTIFICATION }.forEach { t ->
                 val c = decodeMap(t.config)
                 val appOk = c["app"].isNullOrBlank() ||

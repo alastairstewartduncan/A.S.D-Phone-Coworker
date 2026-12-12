@@ -19,6 +19,7 @@ val meetingOutputs = listOf(
     "Agenda review" to "review the meeting against its agenda: items covered, missed or overrun, and what to carry to next time",
     "Follow-up email" to "draft a concise follow-up email summarising outcomes and actions (don't send it)",
     "Fit/gap (BC)" to "produce a Business Central fit/gap table: functional area, requirement, as-is, to-be, fit or gap, proposed solution, effort (S/M/L)",
+    "BC discovery pack" to "run the Business Central discovery pipeline: (1) write fitgap/<meeting>.md using the BC fit/gap analysis method (FG-numbered table, Fit/Config/Gap–Extension/Gap–ISV/Process change, effort in days, open questions); (2) create or update ditl/ditl.md as a Day in the Life scoping document for the areas discussed, bumping its version; (3) add_task for every gap needing design or an estimate and every open question; then summarise what changed",
 )
 
 private suspend fun skillsSummary(app: CoworkerApp, projectId: Long): String {

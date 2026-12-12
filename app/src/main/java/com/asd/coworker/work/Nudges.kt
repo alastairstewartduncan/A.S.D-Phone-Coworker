@@ -79,7 +79,7 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         nm.createNotificationChannel(NotificationChannel("nudges", "Daily nudges", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 11, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, "nudges").setSmallIcon(R.drawable.ic_stat_agent)
-            .setContentTitle("Today's focus").setContentText(text.lineSequence().firstOrNull().orEmpty())
+            .setContentTitle("Morning brief").setContentText(text.lineSequence().firstOrNull().orEmpty())
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build()
         runCatching { NotificationManagerCompat.from(context).notify(8801, n) }
     }

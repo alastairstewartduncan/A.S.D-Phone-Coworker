@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="handsfree"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_handsfree"
+        android:shortcutLongLabel="@string/shortcut_handsfree_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.asd.coworker"
+            android:targetClass="com.asd.coworker.MainActivity">
+            <extra android:name="voice_mode" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

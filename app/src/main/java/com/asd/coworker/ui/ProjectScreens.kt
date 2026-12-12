@@ -217,6 +217,8 @@ fun ProjectScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var menuOpen by remember { mutableStateOf(false) }
     var pickModel by remember { mutableStateOf(false) }
+    var pickBrand by remember { mutableStateOf(false) }
+    if (pickBrand) ProjectBrandDialog(projectId, onDismiss = { pickBrand = false }, onManage = { pickBrand = false; app.openRoute.value = "brands" })
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -255,6 +257,10 @@ fun ProjectScreen(
                             DropdownMenuItem(
                                 text = { Text(if (isChat) "Name, agent & skills" else "Project, agent & skills") },
                                 onClick = { menuOpen = false; editing = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Brand…") },
+                                onClick = { menuOpen = false; pickBrand = true },
                             )
                             DropdownMenuItem(
                                 text = { Text("Switch model…") },
@@ -797,6 +803,7 @@ private fun FileDialog(vm: ChatViewModel, path: String, text: String, onDismiss:
                     if (isMarkdown) {
                         OutlinedButton(onClick = { scope.launch { status = vm.exportFile(path, "pdf") } }) { Text("PDF") }
                         OutlinedButton(onClick = { scope.launch { status = vm.exportFile(path, "docx") } }) { Text("Word") }
+                        OutlinedButton(onClick = { scope.launch { status = vm.exportFile(path, "html") } }) { Text("Web") }
                     }
                     if (versions.isNotEmpty()) OutlinedButton(onClick = { showHistory = !showHistory }) { Text("History (${versions.size})") }
                     TextButton(onClick = { vm.deleteFile(path); onDismiss() }) { Text("Delete") }

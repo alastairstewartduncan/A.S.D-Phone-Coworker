@@ -104,7 +104,7 @@ object Library {
     )
 
     /** Every skill: from templates plus the extras, de-duplicated by name. */
-    val skills: List<SkillSpec> = (BuiltInTemplates.all.flatMap { it.skills } + extraSkills).distinctBy { it.name.lowercase() }
+    val skills: List<SkillSpec> = (BuiltInTemplates.all.flatMap { it.skills } + extraSkills + BuildTeam.skills + Branding.skills + BcDelivery.skills).distinctBy { it.name.lowercase() }
 
     val agents: List<LibraryAgent> = BuiltInTemplates.all.mapNotNull { t -> t.agent?.let { LibraryAgent(t.emoji, it, t.skills.map { s -> s.name }) } } + listOf(
         LibraryAgent(
@@ -174,7 +174,7 @@ object Library {
             AgentSpec("Tutor", "Explains topics and quizzes you", "You are a patient tutor who checks understanding and adapts to the learner."),
             listOf("Study buddy"),
         ),
-    )
+    ) + BuildTeam.agents + BcDelivery.agents
 
     suspend fun addSkill(app: CoworkerApp, spec: SkillSpec): Long =
         app.db.skills().all().firstOrNull { it.name.equals(spec.name, true) }?.id

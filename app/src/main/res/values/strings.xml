@@ -3,4 +3,6 @@
     <string name="app_name">A.S.D Coworker</string>
     <string name="accessibility_description">Lets the A.S.D Coworker agent read the screen and tap, type and scroll in other apps when you ask it to. Taps and typing ask for your approval unless you change that in Settings → Tool access.</string>
     <string name="widget_description">One-tap buttons for your workflows</string>
+    <string name="shortcut_handsfree">Hands-free</string>
+    <string name="shortcut_handsfree_long">Hands-free voice mode</string>
 </resources>

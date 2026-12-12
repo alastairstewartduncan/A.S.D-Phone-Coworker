@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.asd.coworker.ui.MeetingScreen
+import com.asd.coworker.ui.BrandScreen
+import com.asd.coworker.ui.VoiceModeScreen
 import com.asd.coworker.ui.MonitorScreen
 import com.asd.coworker.ui.BrandTheme
 import com.asd.coworker.ui.TemplatesScreen
@@ -111,6 +113,7 @@ class MainActivity : FragmentActivity() {
     private fun handleIntent(intent: Intent?) {
         intent ?: return
         when {
+            intent.getBooleanExtra("voice_mode", false) || intent.getStringExtra("voice_mode") == "true" -> app.openRoute.value = "voice"
             intent.getBooleanExtra(EXTRA_VOICE_CHAT, false) -> lifecycleScope.launch {
                 app.navRequests.value = NavRequest(app.newChat(), voice = true)
             }
@@ -167,7 +170,24 @@ private fun AppNav() {
         }
     }
 
+    com.asd.coworker.ui.CrashPrompt()
+    val route by app.openRoute.collectAsState()
+    LaunchedEffect(route) {
+        route?.let { r ->
+            app.openRoute.value = null
+            if (r == "research") {
+                // A new chat with the Researcher agent.
+                val id = app.newChat()
+                val agentId = com.asd.coworker.templates.Library.addAgent(app, com.asd.coworker.templates.BuildTeam.researcher)
+                app.db.projects().get(id)?.let { app.db.projects().update(it.copy(agentId = agentId, name = "Research")) }
+                app.navRequests.value = NavRequest(id)
+            } else nav.navigate(r) { launchSingleTop = true }
+        }
+    }
+
     NavHost(navController = nav, startDestination = "projects") {
+        composable("brands") { BrandScreen(onBack = { nav.popBackStack() }) }
+        composable("voice") { VoiceModeScreen(onBack = { nav.popBackStack() }) }
         composable("projects") {
             ProjectsScreen(
                 onOpen = { nav.navigate("project/$it") },

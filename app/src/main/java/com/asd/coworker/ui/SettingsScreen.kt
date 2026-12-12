@@ -2,6 +2,8 @@
 
 package com.asd.coworker.ui
 
+import androidx.compose.foundation.clickable
+import com.asd.coworker.app
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -98,7 +100,20 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { UpdateCard() }
+            item {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                ElevatedCard(Modifier.fillMaxWidth().clickable { ctx.app.openRoute.value = "brands" }) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("🎨 Brand packs", style = MaterialTheme.typography.titleSmall)
+                        Text("Colours, fonts, logo and tone of voice for every document and export. Build one with AI.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
             item { ModelGuideCard() }
+            item { WebSearchKeysCard() }
+            item { ProactiveCard() }
+            item { CrashCard() }
             item { UsageCard(vm, state) }
             item {
                 Text("Model for each job", style = MaterialTheme.typography.titleMedium)

@@ -245,7 +245,7 @@ class AgentRunner(private val app: CoworkerApp) {
         val candidates = if (job == Job.CHAT) {
             defaultTools(app, projectId) + phoneTools(app, projectId) + workflowTools(app, projectId) +
                 builderTools(app, projectId) + mediaTools(app, projectId, vision) + memoryTools(app) +
-                projectTools(app, projectId) + deviceTools(app, projectId) + documentTools(app, projectId) +
+                projectTools(app, projectId) + deviceTools(app, projectId) + webTools(app, projectId) + documentTools(app, projectId) +
                 com.asd.coworker.work.screenTools(app) + (if (depth == 0) teamTools(projectId, approve) else emptyList()) + mcp.map { it.tool }
         } else defaultTools(app, projectId) + memoryTools(app) + projectTools(app, projectId) + mcp.map { it.tool }
 
@@ -318,6 +318,7 @@ class AgentRunner(private val app: CoworkerApp) {
         }
         appendLine("Current time: ${ZonedDateTime.now().format(DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm VV"))}.")
         appendLine("Keep replies concise and easy to read on a phone screen.")
+        com.asd.coworker.data.BrandStore.forProject(app, project.id)?.let { appendLine(); appendLine(it.promptBlock()) }
         if (memory.isNotEmpty()) {
             appendLine()
             appendLine("What you know about the user (saved memory; use remember/forget to update it):")

@@ -1,5 +1,6 @@
 package com.asd.coworker
 
+import kotlinx.coroutines.launch
 import android.app.Application
 import android.content.Context
 import com.asd.coworker.agent.AgentRunner
@@ -37,6 +38,8 @@ class CoworkerApp : Application() {
 
     /** Asks the open app to navigate somewhere (from the share sheet, the Quick Settings tile…). */
     val navRequests = MutableStateFlow<NavRequest?>(null)
+    /** Ask the main screen to open a route (e.g. "brands", "voice"). */
+    val openRoute = MutableStateFlow<String?>(null)
 
     /** True while any of the app's screens is visible. */
     @Volatile var inForeground: Boolean = false
@@ -56,6 +59,7 @@ class CoworkerApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.asd.coworker.work.CrashReporter.install(this)
         db = AppDatabase.build(this)
         com.asd.coworker.ui.ApprovalBroker.app = this
         settings = SettingsRepository(this)
@@ -63,6 +67,9 @@ class CoworkerApp : Application() {
         runner = AgentRunner(this)
         Notifications.createChannels(this)
         TriggerManager.sync(this)
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            runCatching { com.asd.coworker.work.PrepWorker.schedule(this@CoworkerApp, com.asd.coworker.work.ProactiveSettings.prepOn(this@CoworkerApp)) }
+        }
         if (prefs.getBoolean("bubble", false) && android.provider.Settings.canDrawOverlays(this)) {
             runCatching { com.asd.coworker.share.BubbleService.start(this) }
         }

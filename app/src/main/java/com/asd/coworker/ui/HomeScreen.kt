@@ -1,5 +1,7 @@
 package com.asd.coworker.ui
 
+import com.asd.coworker.app
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -34,6 +36,9 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.RecordVoiceOver
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.Icon
@@ -126,6 +131,14 @@ fun ProjectsScreen(
                         ActionTile("Workflows", Icons.Outlined.AccountTree, Brand.gradient(2), Modifier.weight(1f), onWorkflows, "${workflows.size}")
                         ActionTile("Agents & skills", Icons.Outlined.SmartToy, Brand.gradient(3), Modifier.weight(1f), onAgents, "${agents.size + skills.size}")
                         ActionTile("Schedules", Icons.Outlined.Schedule, Brand.gradient(4), Modifier.weight(1f), onSchedules)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        ActionTile("Hands-free", Icons.Outlined.RecordVoiceOver, Brand.gradient(5), Modifier.weight(1f), { ctx.app.openRoute.value = "voice" })
+                        ActionTile("Brands", Icons.Outlined.Palette, Brand.gradient(7), Modifier.weight(1f), { ctx.app.openRoute.value = "brands" })
+                        ActionTile("Research", Icons.Outlined.TravelExplore, Brand.gradient(8), Modifier.weight(1f), {
+                            ctx.app.openRoute.value = "research"
+                        })
                     }
                 }
             }

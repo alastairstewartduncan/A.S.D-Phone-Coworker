@@ -92,13 +92,13 @@ fun projectTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
 )
 
 /** Export Markdown files as PDF/Word and share files with other apps. */
-fun documentTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
+fun documentTools(app: CoworkerApp, projectId: Long): List<AgentTool> = brandTools(app, projectId) + listOf(
     tool(
         "export_document",
-        "Convert a Markdown file in the project (notes, minutes, reports, fit/gap tables) into a PDF or Word document.",
+        "Convert a Markdown file in the project (notes, minutes, reports, fit/gap tables, DITL) into a PDF, Word document or web page, styled with the project's brand pack.",
         schema(
             "path" to "Markdown file to convert, e.g. meetings/x/notes.md",
-            "format" to "pdf or docx",
+            "format" to "pdf, docx or html",
             "title" to "Optional document title",
             required = listOf("path", "format"),
         ),
@@ -107,11 +107,14 @@ fun documentTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
         val md = app.files.read(projectId, path, 500_000)
         val base = path.substringAfterLast('/').substringBeforeLast('.')
         val title = args.optArg("title") ?: base.replace('_', ' ').replace('-', ' ')
+        val brand = com.asd.coworker.data.BrandStore.forProject(app, projectId)
+        val logo = com.asd.coworker.data.BrandStore.logoFile(app, brand)
         val out = when (args.arg("format").lowercase()) {
-            "docx", "word" -> "exports/$base.docx".also { app.files.writeBytes(projectId, it, com.asd.coworker.data.Exporter.toDocx(md, title)) }
-            else -> "exports/$base.pdf".also { com.asd.coworker.data.Exporter.toPdf(md, title, app.files.resolve(projectId, it)) }
+            "docx", "word" -> "exports/$base.docx".also { app.files.writeBytes(projectId, it, com.asd.coworker.data.Exporter.toDocx(md, title, brand, logo)) }
+            "html", "web" -> "exports/$base.html".also { app.files.write(projectId, it, com.asd.coworker.data.Exporter.toHtml(md, title, brand, logo)) }
+            else -> "exports/$base.pdf".also { com.asd.coworker.data.Exporter.toPdf(md, title, app.files.resolve(projectId, it), brand, logo) }
         }
-        "Created $out. Use share_file to send it."
+        "Created $out${brand?.let { " in the ${it.name} brand" } ?: ""}. Use share_file to send it."
     },
     tool(
         "share_file",
@@ -231,3 +234,52 @@ object ProjectSearch {
         return candidates.mapIndexed { j, idx -> idx to cos(qv, vectors[j + 1]) }.sortedByDescending { it.second }.map { it.first }
     }
 }
+
+
+/** Brand packs: see, design and apply brands. */
+fun brandTools(app: CoworkerApp, projectId: Long): List<AgentTool> = listOf(
+    tool(
+        "brand_info",
+        "Show the brand pack used for this project's outputs and list all saved brands.",
+        schema(),
+    ) {
+        val all = com.asd.coworker.data.BrandStore.load(app)
+        val active = com.asd.coworker.data.BrandStore.forProject(app, projectId)
+        buildString {
+            append(active?.let { "Active brand: ${it.name} (primary ${it.primary}, secondary ${it.secondary}, accent ${it.accent}, fonts ${it.headingFont}/${it.bodyFont}). Voice: ${it.voice}" }
+                ?: "No brand applies to this project.")
+            append("\nSaved brands: ${all.joinToString { it.name }.ifBlank { "none" }}")
+        }
+    },
+    tool(
+        "design_brand",
+        "Create or refine a brand pack with AI from a description and optionally a website; saves it and can make it this project's brand.",
+        schema(
+            "name" to "Brand name",
+            "description" to "What the brand is and how it should feel",
+            "website" to "Optional website to take colours and fonts from",
+            "apply" to "yes to use it for this project",
+            required = listOf("name", "description"),
+        ),
+    ) { args ->
+        val store = com.asd.coworker.data.BrandStore
+        val existing = store.load(app).firstOrNull { it.name.equals(args.arg("name"), true) }
+        val hints = args.optArg("website")?.let { runCatching { store.websiteHints(it) }.getOrDefault("") }.orEmpty()
+        val brand = store.buildWithAi(app, existing ?: com.asd.coworker.data.BrandPack(name = args.arg("name")), args.arg("description"), hints)
+        store.save(app, brand)
+        if (args.optArg("apply")?.lowercase()?.startsWith("y") == true) store.setProjectChoice(app, projectId, brand.id)
+        "Saved brand ${brand.name}: primary ${brand.primary}, secondary ${brand.secondary}, accent ${brand.accent}, fonts ${brand.headingFont}/${brand.bodyFont}. " +
+            "Voice: ${brand.voice}. Add a logo in Settings → Brand packs."
+    },
+    tool(
+        "set_project_brand",
+        "Choose which saved brand pack this project's documents use (or 'none').",
+        schema("brand" to "Brand name, or none", required = listOf("brand")),
+    ) { args ->
+        val name = args.arg("brand")
+        if (name.equals("none", true)) { com.asd.coworker.data.BrandStore.setProjectChoice(app, projectId, "none"); return@tool "This project now uses no brand." }
+        val b = com.asd.coworker.data.BrandStore.load(app).firstOrNull { it.name.equals(name, true) } ?: return@tool "No brand called $name."
+        com.asd.coworker.data.BrandStore.setProjectChoice(app, projectId, b.id)
+        "This project now uses the ${b.name} brand."
+    },
+)

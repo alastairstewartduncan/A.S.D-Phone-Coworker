@@ -175,7 +175,7 @@ fun mediaTools(
 
 /** Every tool name the user can set access for. */
 fun allToolSpecs(app: CoworkerApp): List<ToolSpec> =
-    (defaultTools(app, 0) + phoneTools(app, 0) + workflowTools(app, 0) + builderTools(app, 0) + mediaTools(app, 0) { _, _ -> "" } + memoryTools(app) + projectTools(app, 0) + deviceTools(app, 0) + documentTools(app, 0) +
+    (defaultTools(app, 0) + phoneTools(app, 0) + workflowTools(app, 0) + builderTools(app, 0) + mediaTools(app, 0) { _, _ -> "" } + memoryTools(app) + projectTools(app, 0) + deviceTools(app, 0) + webTools(app, 0) + documentTools(app, 0) +
         com.asd.coworker.work.screenTools(app) + teamToolSpecs())
         .map { it.spec }
 
