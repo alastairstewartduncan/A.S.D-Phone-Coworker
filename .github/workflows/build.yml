@@ -3,8 +3,11 @@ name: Build APK
 on:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Publish a named release, e.g. v1.1 (needs release-notes/<version>.md)"
+        required: false
 
 permissions:
   contents: write
@@ -22,12 +25,22 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Work out release version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: |
+          V="$INPUT_VERSION"
+          if [ -z "$V" ]; then V=$(printf '%s' "$COMMIT_MSG" | head -1 | sed -nE 's/^Release (v[0-9][0-9.]*).*/\1/p'); fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
       - name: Build debug APK
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
           NAME="${{ github.run_number }}"
-          if [ "${{ github.ref_type }}" = "tag" ]; then NAME="${{ github.ref_name }}"; fi
+          if [ -n "${{ steps.ver.outputs.version }}" ]; then NAME="${{ steps.ver.outputs.version }}"; fi
           cp app/build/outputs/apk/debug/app-debug.apk "ASD-Coworker-$NAME.apk"
           cp wear/build/outputs/apk/debug/wear-debug.apk "ASD-Coworker-Watch-$NAME.apk"
 
@@ -36,18 +49,19 @@ jobs:
           name: ASD-Coworker-${{ github.run_number }}
           path: ASD-Coworker-*.apk
 
-      - name: Publish versioned release (v-tags)
-        if: github.ref_type == 'tag'
+      - name: Publish versioned release
+        if: steps.ver.outputs.version != ''
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: A.S.D Phone Coworker ${{ github.ref_name }}
-          body_path: release-notes/${{ github.ref_name }}.md
+          tag_name: ${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: A.S.D Phone Coworker ${{ steps.ver.outputs.version }}
+          body_path: release-notes/${{ steps.ver.outputs.version }}.md
           make_latest: true
           files: ASD-Coworker-*.apk
 
       - name: Publish release (download this on the phone)
-        if: github.ref_type != 'tag'
+        if: steps.ver.outputs.version == ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
