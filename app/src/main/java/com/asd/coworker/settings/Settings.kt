@@ -243,6 +243,15 @@ class SettingsRepository(private val context: Context) {
     suspend fun lastUpdateCheck(): Long = context.dataStore.data.first()[updateCheckedKey]?.toLongOrNull() ?: 0
     suspend fun setLastUpdateCheck(at: Long) { context.dataStore.edit { it[updateCheckedKey] = at.toString() } }
 
+    // ---- Named settings and keys (web search, proactive assistant…), stored encrypted ----
+    private fun secretKey(name: String) = stringPreferencesKey("secret_$name")
+    suspend fun secret(name: String): String =
+        context.dataStore.data.first()[secretKey(name)]?.let { runCatching { crypto.decrypt(it) }.getOrNull() }.orEmpty()
+    suspend fun setSecret(name: String, value: String) {
+        val v = value.trim()
+        context.dataStore.edit { if (v.isEmpty()) it.remove(secretKey(name)) else it[secretKey(name)] = crypto.encrypt(v) }
+    }
+
     // ---- Daily nudges ----
     private val nudgeKey = stringPreferencesKey("nudges")
     private val nudgeTimeKey = stringPreferencesKey("nudge_time")
