@@ -315,7 +315,8 @@ object BuildTeam {
                 access = mapOf("write_file" to "ALLOW", "add_task" to "ALLOW"),
             ),
             listOf("Solution design document", "Mermaid diagrams", "API and integration design", "Security by design",
-                "Azure cloud", "Power Platform", "Business Central AL", "Testing strategy"),
+                "Azure cloud", "Power Platform", "Business Central AL", "Testing strategy", "AI agents and tools", "UX research and flows",
+                "Containers and Kubernetes"),
         ),
         LibraryAgent(
             "👩‍💻",
@@ -332,7 +333,8 @@ object BuildTeam {
             ),
             listOf("Build from design", "Code reviewer", "Security by design", "Testing strategy", "Business Central AL", "C# and .NET",
                 "Python", "TypeScript and React", "Node.js APIs", "Kotlin and Android", "Java and Spring Boot", "SQL and data modelling",
-                "DevOps and CI/CD", "AI and LLM apps"),
+                "DevOps and CI/CD", "AI and LLM apps", "Web development fundamentals", "Next.js and full-stack web", "Android app architecture",
+                "Jetpack Compose UI", "Containers and Kubernetes", "Git and code review workflow", "Technical documentation"),
         ),
         LibraryAgent(
             "🧭",
