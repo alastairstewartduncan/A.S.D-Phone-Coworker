@@ -63,6 +63,7 @@ jobs:
       - name: Publish release (download this on the phone; the in-app updater reads these)
         uses: softprops/action-gh-release@v2
         with:
+          make_latest: ${{ steps.ver.outputs.version == '' }}
           tag_name: build-${{ github.run_number }}
           name: A.S.D Coworker build ${{ github.run_number }}
           body: |
