@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -25,15 +26,28 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "ASD-Coworker-${{ github.run_number }}.apk"
-          cp wear/build/outputs/apk/debug/wear-debug.apk "ASD-Coworker-Watch-${{ github.run_number }}.apk"
+          NAME="${{ github.run_number }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then NAME="${{ github.ref_name }}"; fi
+          cp app/build/outputs/apk/debug/app-debug.apk "ASD-Coworker-$NAME.apk"
+          cp wear/build/outputs/apk/debug/wear-debug.apk "ASD-Coworker-Watch-$NAME.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ASD-Coworker-${{ github.run_number }}
           path: ASD-Coworker-*.apk
 
+      - name: Publish versioned release (v-tags)
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: A.S.D Phone Coworker ${{ github.ref_name }}
+          body_path: release-notes/${{ github.ref_name }}.md
+          make_latest: true
+          files: ASD-Coworker-*.apk
+
       - name: Publish release (download this on the phone)
+        if: github.ref_type != 'tag'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
