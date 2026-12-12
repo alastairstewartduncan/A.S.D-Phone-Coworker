@@ -60,8 +60,7 @@ jobs:
           make_latest: true
           files: ASD-Coworker-*.apk
 
-      - name: Publish release (download this on the phone)
-        if: steps.ver.outputs.version == ''
+      - name: Publish release (download this on the phone; the in-app updater reads these)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
