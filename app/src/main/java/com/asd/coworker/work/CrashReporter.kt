@@ -55,9 +55,17 @@ object CrashReporter {
         val am = context.getSystemService(android.app.ActivityManager::class.java)
         val reasons = runCatching { am.getHistoricalProcessExitReasons(context.packageName, 0, 10) }.getOrDefault(emptyList())
         var newest = last
+        // What the on-device model was doing when the last process ended (set by GemmaEngine), then cleared.
+        val statePrefs = context.getSharedPreferences(com.asd.coworker.ai.GemmaEngine.STATE_PREFS, Context.MODE_PRIVATE)
+        val gemmaLoaded = statePrefs.getString("loaded", null)
+        statePrefs.edit().remove("loaded").apply()
+        val latest = reasons.maxOfOrNull { it.timestamp }
         for (r in reasons) {
             if (r.timestamp <= last) continue
             newest = maxOf(newest, r.timestamp)
+            // Android routinely closes cached apps in the background to free memory. That's normal, not a crash.
+            if (r.reason == android.app.ApplicationExitInfo.REASON_LOW_MEMORY &&
+                r.importance >= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED) continue
             val kind = when (r.reason) {
                 android.app.ApplicationExitInfo.REASON_CRASH_NATIVE -> "Native crash (in a library such as the on-device AI or speech engine)"
                 android.app.ApplicationExitInfo.REASON_ANR -> "App froze (not responding)"
@@ -77,12 +85,22 @@ object CrashReporter {
                 appendLine("What happened: $kind")
                 appendLine()
                 appendLine("Details: ${r.description ?: "-"}")
-                appendLine("Memory: ${r.pss / 1024} MB PSS, ${r.rss / 1024} MB RSS · importance ${r.importance}")
+                appendLine("Memory: ${if (r.pss > 0) "${r.pss / 1024} MB PSS" else "PSS not measured"}, ${r.rss / 1024} MB RSS · importance ${r.importance} (${state(r.importance)})")
+                if (r.timestamp == latest && gemmaLoaded != null) appendLine("On-device model loaded: $gemmaLoaded")
                 trace?.let { appendLine(); appendLine("Trace:"); append(it) }
             }
             File(dir(context), "crash-${r.timestamp}.txt").writeText(report)
         }
         prefs.edit().putLong("exit_checked", newest.coerceAtLeast(last)).apply()
+    }
+
+    private fun state(importance: Int): String = when {
+        importance <= 100 -> "on screen"
+        importance <= 125 -> "running a foreground service"
+        importance <= 230 -> "visible"
+        importance <= 300 -> "background service"
+        importance < 400 -> "background"
+        else -> "cached in the background"
     }
 
     fun reports(context: Context): List<File> = dir(context).listFiles()?.sortedByDescending { it.name }.orEmpty()

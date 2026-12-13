@@ -86,6 +86,18 @@ class CoworkerApp : Application() {
         })
     }
 
+    /** Android is short of memory: free the on-device model (several GB) so the app isn't closed to reclaim it. */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level != android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN && level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) com.asd.coworker.ai.GemmaEngine.release()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        com.asd.coworker.ai.GemmaEngine.release()
+    }
+
     /** Removes a project with its chat, files and scheduled tasks. */
     suspend fun deleteProject(projectId: Long) {
         db.schedules().listForProject(projectId).forEach { ScheduleManager.cancel(this, it.id) }
