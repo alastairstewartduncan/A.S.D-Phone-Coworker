@@ -63,6 +63,16 @@ object GemmaModels {
 
     fun setPreferred(context: Context, id: String) = prefs(context).edit().putString("preferred", id).apply()
 
+    /** Use the lighter E2B for work done while the app isn't on screen (scheduled tasks, workflows, meetings). */
+    fun lightInBackground(context: Context) = prefs(context).getBoolean("light_bg", true)
+    fun setLightInBackground(context: Context, on: Boolean) = prefs(context).edit().putBoolean("light_bg", on).apply()
+
+    /** If there isn't enough free memory for Gemma 4, use the job's cloud model instead of failing. */
+    fun cloudWhenLowMemory(context: Context) = prefs(context).getBoolean("cloud_low_mem", true)
+    fun setCloudWhenLowMemory(context: Context, on: Boolean) = prefs(context).edit().putBoolean("cloud_low_mem", on).apply()
+
+    const val LIGHT_ID = "gemma-4-e2b"
+
     fun download(context: Context, model: GemmaModel, mobileData: Boolean) {
         val target = File(dir(context), model.file)
         if (target.exists()) target.delete()
@@ -118,6 +128,20 @@ object GemmaModels {
     }
 }
 
+/** Thrown when the phone hasn't enough free memory to load Gemma 4. */
+class GemmaLowMemoryException(message: String) : IOException(message)
+
+/** The phone's memory right now, in bytes. */
+data class PhoneMemory(val available: Long, val total: Long, val threshold: Long, val low: Boolean) {
+    companion object {
+        fun read(context: Context): PhoneMemory {
+            val info = ActivityManager.MemoryInfo()
+            context.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+            return PhoneMemory(info.availMem, info.totalMem, info.threshold, info.lowMemory)
+        }
+    }
+}
+
 /**
  * Keeps one Gemma engine loaded and frees it as soon as it's not needed, because a loaded model is the biggest
  * thing in the app's memory (several GB). Android closes even a foreground service that holds that much.
@@ -139,6 +163,17 @@ object GemmaEngine {
     @Volatile var maxTokens = 0
         private set
 
+    /** When and to which model the last low-memory fallback went, for Settings. */
+    @Volatile var lastFallback: String? = null
+        private set
+
+    fun noteFallback(to: String) {
+        lastFallback = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.UK).format(java.util.Date()) + " → " + to
+    }
+
+    /** File name of the loaded model, or null. */
+    val loadedModel: String? get() = loadedPath?.let { File(it).name }
+
     val status: String get() = if (engine != null) "Loaded (${backendName}, ${maxTokens / 1024}K${if (loadedVision) ", photos" else ""})" else "Not loaded"
 
     /** Bigger context windows only where there's RAM to spare (a Pixel 9 has 12 GB and gets 8K on the GPU). */
@@ -153,9 +188,21 @@ object GemmaEngine {
         }
     }
 
+    /**
+     * Free memory to insist on before loading. The weights are mapped from the file and Android can close other
+     * apps to make room, so this is the headroom that must be free, not the model's whole size.
+     */
+    fun needed(file: File, vision: Boolean) = file.length() / 2 + if (vision) 500_000_000L else 0L
+
     private fun load(path: String, vision: Boolean): Engine {
         engine?.let { if (loadedPath == path && (loadedVision || !vision)) return it }
         closeEngine()
+        val mem = PhoneMemory.read(appContext)
+        val need = needed(File(path), vision)
+        if (mem.low || mem.available < need) {
+            throw GemmaLowMemoryException("Not enough free memory for Gemma 4 right now (%.1f GB free, needs at least %.1f GB). Close some apps or use a cloud model."
+                .format(mem.available / 1e9, need / 1e9))
+        }
         val cache = appContext.cacheDir.path
         fun config(gpu: Boolean, tokens: Int): EngineConfig {
             fun backend(): Backend = if (gpu) Backend.GPU() else Backend.CPU()
@@ -183,12 +230,22 @@ object GemmaEngine {
 
     /** Runs [block] with a loaded engine and its context window in tokens. */
     suspend fun <T> use(modelId: String, vision: Boolean = false, block: (Engine, Int) -> T): T = mutex.withLock {
-        val file = GemmaModels.file(appContext, modelId) ?: GemmaModels.preferred(appContext)?.let { GemmaModels.file(appContext, it.id) }
+        val chosen = GemmaModels.file(appContext, modelId) ?: GemmaModels.preferred(appContext)?.let { GemmaModels.file(appContext, it.id) }
             ?: throw IOException("Gemma 4 isn't downloaded yet. Open Settings → On-device (Gemma 4) to download it.")
+        val light = GemmaModels.file(appContext, GemmaModels.LIGHT_ID)
+        val onScreen = (appContext as? com.asd.coworker.CoworkerApp)?.inForeground == true
+        // Off screen, use the lighter model: that's when Android is quickest to close the app for memory.
+        val file = if (!onScreen && light != null && GemmaModels.lightInBackground(appContext)) light else chosen
         idleJob?.cancel()
         try {
             withContext(Dispatchers.Default) {
-                val e = load(file.path, vision)
+                val e = try {
+                    load(file.path, vision)
+                } catch (low: GemmaLowMemoryException) {
+                    // The bigger model doesn't fit: try the lighter one before giving up.
+                    if (light == null || file.path == light.path) throw low
+                    load(light.path, vision)
+                }
                 block(e, maxTokens)
             }
         } finally {
@@ -261,6 +318,8 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
                 }
             }
         } catch (e: IOException) {
+            throw e
+        } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
             throw IOException("Gemma 4 error: ${t.message}")

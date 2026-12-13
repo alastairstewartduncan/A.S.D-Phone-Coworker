@@ -113,6 +113,7 @@ fun SettingsScreen(onBack: () -> Unit, vm: SettingsViewModel = viewModel()) {
             item { ModelGuideCard() }
             item { WebSearchKeysCard() }
             item { ProactiveCard() }
+            item { MemoryCard() }
             item { CrashCard() }
             item { UsageCard(vm, state) }
             item {

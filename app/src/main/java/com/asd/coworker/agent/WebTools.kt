@@ -28,14 +28,66 @@ object WebKeys {
 
 data class WebResult(val title: String, val url: String, val snippet: String)
 
-/** Web search: Brave or Tavily with your key, otherwise Google Search through Gemini (uses your Gemini key). */
+/** Web search: Brave or Tavily with your key, otherwise Google Search through Gemini (uses your Gemini key), with DuckDuckGo (no key) as the fallback. */
 object WebSearch {
     private fun str(o: JsonObject?, k: String) = (o?.get(k) as? JsonPrimitive)?.contentOrNull
 
+    /**
+     * Searches with your keyed service, and if that fails (out of quota, no key, network error) falls back to
+     * DuckDuckGo, which needs no key, so a search still comes back.
+     */
     suspend fun search(app: CoworkerApp, query: String, count: Int = 8): Pair<List<WebResult>, String?> = withContext(Dispatchers.IO) {
+        try {
+            val found = keyed(app, query, count)
+            if (found.first.isEmpty() && found.second.isNullOrBlank()) duckDuckGo(query, count) else found
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val backup = runCatching { duckDuckGo(query, count) }.getOrNull()
+            if (backup == null || backup.first.isEmpty()) throw java.io.IOException(friendly(e))
+            backup.first to "(Searched with DuckDuckGo because ${friendly(e)})"
+        }
+    }
+
+    /** A short reason for the failure, not the whole JSON error. */
+    private fun friendly(e: Exception): String {
+        val m = e.message.orEmpty()
+        return when {
+            "HTTP 429" in m && "Gemini" in m -> "the Gemini key's daily Google Search allowance is used up"
+            "HTTP 429" in m -> "the search service's quota is used up"
+            "needs a key" in m -> "no search key is set"
+            else -> m.substringBefore(": {").take(120)
+        }
+    }
+
+    /** DuckDuckGo's plain HTML results page: no key, no account. */
+    private fun duckDuckGo(query: String, count: Int): Pair<List<WebResult>, String?> {
+        val body = "q=${URLEncoder.encode(query, "UTF-8")}&kl=uk-en".toRequestBody("application/x-www-form-urlencoded".toMediaType())
+        val req = Request.Builder().url("https://html.duckduckgo.com/html/")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 17; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36")
+            .post(body).build()
+        val html = Http.client.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) throw java.io.IOException("DuckDuckGo HTTP ${r.code}")
+            r.body?.string().orEmpty()
+        }
+        fun clean(t: String) = android.text.Html.fromHtml(t, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        val links = Regex("""<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL).findAll(html).toList()
+        val snippets = Regex("""class="result__snippet"[^>]*>(.*?)</a>""", RegexOption.DOT_MATCHES_ALL).findAll(html).map { clean(it.groupValues[1]) }.toList()
+        val results = links.mapIndexedNotNull { i, m ->
+            var url = clean(m.groupValues[1])
+            // Result links go through DuckDuckGo's redirect: the real address is in "uddg".
+            Regex("""[?&]uddg=([^&]+)""").find(url)?.let { url = java.net.URLDecoder.decode(it.groupValues[1], "UTF-8") }
+            if (url.startsWith("//")) url = "https:$url"
+            if (!url.startsWith("http") || "duckduckgo.com/y.js" in url) null
+            else WebResult(clean(m.groupValues[2]), url, snippets.getOrNull(i).orEmpty())
+        }.take(count)
+        return results to null
+    }
+
+    private suspend fun keyed(app: CoworkerApp, query: String, count: Int): Pair<List<WebResult>, String?> {
         val brave = app.settings.secret(WebKeys.BRAVE)
         val tavily = app.settings.secret(WebKeys.TAVILY)
-        when {
+        return when {
             brave.isNotBlank() -> {
                 val req = Request.Builder()
                     .url("https://api.search.brave.com/res/v1/web/search?count=$count&country=gb&q=" + URLEncoder.encode(query, "UTF-8"))

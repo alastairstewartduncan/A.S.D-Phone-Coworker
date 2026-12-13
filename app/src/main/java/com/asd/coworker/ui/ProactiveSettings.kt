@@ -113,14 +113,20 @@ fun ProactiveCard() {
 fun CrashCard() {
     val context = LocalContext.current
     var reports by remember { mutableStateOf(CrashReporter.reports(context)) }
+    var issued by remember { mutableStateOf(CrashReporter.issued(context)) }
     ElevatedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("🩺 Crash reports", style = MaterialTheme.typography.titleSmall)
-            Text(if (reports.isEmpty()) "No crashes recorded. 🎉" else "Share a report and paste it to Claude to get it fixed. Nothing is sent automatically.",
+            Text(if (reports.isEmpty()) "No crashes recorded. 🎉" else "Open a report as a GitHub issue (you check it and press Submit), or share it to paste to Claude. Nothing is sent automatically.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             reports.take(5).forEach { f ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(f.readLines().getOrNull(1)?.removePrefix("Time: ") ?: f.name, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = {
+                        runCatching { CrashReporter.fileIssue(context, f) }
+                            .onFailure { android.widget.Toast.makeText(context, "Couldn't open GitHub: ${it.message}", android.widget.Toast.LENGTH_LONG).show() }
+                        issued = CrashReporter.issued(context)
+                    }) { Text(if (f.name in issued) "Issue ✓" else "GitHub issue") }
                     TextButton(onClick = { CrashReporter.share(context, f) }) { Text("Share") }
                 }
             }
@@ -138,9 +144,17 @@ fun CrashPrompt() {
         AlertDialog(
             onDismissRequest = { CrashReporter.markSeen(context); report = null },
             title = { Text("Sorry, the app crashed") },
-            text = { Text("A crash report was saved. Share it (for example, paste it to Claude) so it can be fixed.\n\n" +
+            text = { Text("A crash report was saved. Open it as a GitHub issue (you check it before submitting) or share it, so it can be fixed.\n\n" +
                 f.readText().lines().drop(5).take(4).joinToString("\n").take(300)) },
-            confirmButton = { TextButton(onClick = { CrashReporter.share(context, f); CrashReporter.markSeen(context); report = null }) { Text("Share report") } },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        runCatching { CrashReporter.fileIssue(context, f) }
+                        CrashReporter.markSeen(context); report = null
+                    }) { Text("GitHub issue") }
+                    TextButton(onClick = { CrashReporter.share(context, f); CrashReporter.markSeen(context); report = null }) { Text("Share") }
+                }
+            },
             dismissButton = { TextButton(onClick = { CrashReporter.markSeen(context); report = null }) { Text("Not now") } },
         )
     }

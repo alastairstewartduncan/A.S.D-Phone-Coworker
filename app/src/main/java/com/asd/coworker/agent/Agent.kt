@@ -188,7 +188,14 @@ class AgentRunner(private val app: CoworkerApp) {
 
     private suspend fun providerFor(jobModel: JobModel, job: Job): LlmProvider {
         if (jobModel.provider.style == ApiStyle.ON_DEVICE) return NanoProvider()
-        if (jobModel.provider.style == ApiStyle.LITERT) return com.asd.coworker.ai.GemmaProvider()
+        if (jobModel.provider.style == ApiStyle.LITERT) {
+            val gemma = com.asd.coworker.ai.GemmaProvider()
+            if (!com.asd.coworker.ai.GemmaModels.cloudWhenLowMemory(app)) return gemma
+            // When Gemma 4 won't fit in memory, the job's default cloud model answers instead (if it has a key).
+            val cloud = app.settings.provider(job.defaultProvider)
+            if (job.defaultProvider.keyRequired && cloud.apiKey.isBlank()) return gemma
+            return LowMemoryFallback(gemma, Providers.create(cloud), job.defaultModel, job.defaultProvider.label)
+        }
         val settings = app.settings.provider(jobModel.provider)
         if (jobModel.provider.keyRequired && settings.apiKey.isBlank()) {
             throw IllegalStateException("No API key for ${jobModel.provider.label}. Add one in Settings.")
@@ -519,4 +526,23 @@ class AgentRunner(private val app: CoworkerApp) {
         }
         return log
     }
+}
+
+/** Uses Gemma 4, but if the phone hasn't the memory for it, asks a cloud model instead and says so. */
+class LowMemoryFallback(
+    private val gemma: LlmProvider,
+    private val cloud: LlmProvider,
+    private val cloudModel: String,
+    private val cloudLabel: String,
+) : LlmProvider {
+    override suspend fun complete(request: LlmRequest): com.asd.coworker.ai.LlmResponse =
+        try {
+            gemma.complete(request)
+        } catch (e: com.asd.coworker.ai.GemmaLowMemoryException) {
+            com.asd.coworker.ai.GemmaEngine.noteFallback(cloudLabel)
+            val r = cloud.complete(request.copy(model = cloudModel))
+            if (r.toolCalls.isEmpty() && r.text.isNotBlank()) r.copy(text = r.text + "\n\n_(The phone was low on memory for Gemma 4, so $cloudLabel answered.)_") else r
+        }
+
+    override suspend fun listModels(): List<String> = gemma.listModels()
 }
