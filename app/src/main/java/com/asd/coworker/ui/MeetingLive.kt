@@ -265,12 +265,72 @@ fun AfterMeetingPanel(projectId: Long, folder: String, title: String, myNotes: S
                                 onOpenChat("Here are my notes from \"$title\" ($folder/notes.md). Draft a short follow-up email to the attendees with the outcomes and actions.")
                             }) { Text("Follow-up email") }
                         }
+                        MeetingActionsPanel(title, n)
                     } ?: Text("Tap Enhance notes to write them.", style = MaterialTheme.typography.bodySmall)
                     1 -> Text(transcript.removePrefix("# Transcript").trim().ifBlank { "No transcript." }, style = MaterialTheme.typography.bodySmall)
                     else -> AskBox("e.g. What did we agree on dates?") { q -> MeetingNotes.ask(app, projectId, folder, q, notes = notes.orEmpty()) }
                 }
             }
             Spacer(Modifier.height(2.dp))
+        }
+    }
+}
+
+/**
+ * The meeting's actions, each with buttons that open the phone's own Calendar or email app already filled in.
+ * Nothing is saved or sent until you do it there. (Actions are already added to the project's tasks.)
+ */
+@Composable
+private fun MeetingActionsPanel(title: String, notes: String) {
+    val context = LocalContext.current
+    val actions = remember(notes) { com.asd.coworker.agent.MeetingActions.parse(notes) }
+    if (actions.isEmpty()) return
+    val done = remember(notes) { mutableStateListOf<String>() }
+    fun open(intent: Intent, what: String) {
+        runCatching { context.startActivity(intent) }
+            .onFailure { android.widget.Toast.makeText(context, "No app found for $what", android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    fun line(a: com.asd.coworker.agent.MeetingAction) =
+        "• ${a.task}" + listOf(a.owner, a.due).filter { it.isNotBlank() }.joinToString(" · ").let { if (it.isBlank()) "" else " ($it)" }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("📤 Send the actions out", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Each button opens your Calendar or email app filled in. Nothing is saved or sent until you do it there.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            actions.forEach { a ->
+                Column {
+                    Text(line(a), style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = {
+                            val day = com.asd.coworker.agent.MeetingActions.dueDate(a.due) ?: java.time.LocalDate.now().plusDays(1)
+                            val start = day.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            open(Intent(Intent.ACTION_INSERT).setData(android.provider.CalendarContract.Events.CONTENT_URI)
+                                .putExtra(android.provider.CalendarContract.Events.TITLE, a.task)
+                                .putExtra(android.provider.CalendarContract.Events.DESCRIPTION,
+                                    "Action from \"$title\"" + (if (a.owner.isNotBlank()) "\nOwner: ${a.owner}" else "") + (if (a.due.isNotBlank()) "\nDue: ${a.due}" else ""))
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, start + 86_400_000L)
+                                .putExtra(android.provider.CalendarContract.EXTRA_EVENT_ALL_DAY, true), "calendar")
+                            done += a.task
+                        }) { Text(if (a.task in done) "📅 Opened ✓" else "📅 Calendar") }
+                        TextButton(onClick = {
+                            open(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+                                .putExtra(Intent.EXTRA_SUBJECT, "Action: ${a.task}")
+                                .putExtra(Intent.EXTRA_TEXT, "Hi${if (a.owner.isNotBlank()) " ${a.owner}" else ""},\n\nFrom \"$title\":\n${line(a)}\n\nThanks"), "email")
+                        }) { Text("✉️ Email") }
+                    }
+                }
+            }
+            OutlinedButton(onClick = {
+                val body = buildString {
+                    append("Hi all,\n\nThanks for today. Actions from \"$title\":\n\n")
+                    actions.forEach { append(line(it)).append("\n") }
+                    append("\nShout if I've missed anything.\n")
+                }
+                open(Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+                    .putExtra(Intent.EXTRA_SUBJECT, "Actions: $title")
+                    .putExtra(Intent.EXTRA_TEXT, body), "email")
+            }, modifier = Modifier.fillMaxWidth()) { Text("✉️ Email all ${actions.size} actions") }
         }
     }
 }

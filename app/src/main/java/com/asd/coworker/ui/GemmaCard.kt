@@ -129,3 +129,77 @@ fun GemmaCard() {
         }
     }
 }
+
+/** Settings → Memory: what's using the phone's memory, with a button to free the on-device model. */
+@Composable
+fun MemoryCard() {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var mem by remember { mutableStateOf(com.asd.coworker.ai.PhoneMemory.read(context)) }
+    var appMb by remember { mutableIntStateOf(0) }
+    var lightBg by remember { mutableStateOf(GemmaModels.lightInBackground(context)) }
+    var cloudLow by remember { mutableStateOf(GemmaModels.cloudWhenLowMemory(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            mem = com.asd.coworker.ai.PhoneMemory.read(context)
+            // The app's own total (Java, native and GPU), measured off the main thread.
+            appMb = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val mi = android.os.Debug.MemoryInfo()
+                android.os.Debug.getMemoryInfo(mi)
+                mi.totalPss / 1024
+            }
+            tick++
+            delay(5_000)
+        }
+    }
+    val status = remember(tick) { GemmaEngine.status }
+    val loaded = remember(tick) { GemmaEngine.loadedModel }
+    val fallback = remember(tick) { GemmaEngine.lastFallback }
+    val have = remember(tick) { GemmaModels.downloaded(context) }
+    val preferred = remember(tick) { GemmaModels.preferred(context) }
+    val needGb = preferred?.let { m -> GemmaModels.file(context, m.id)?.let { GemmaEngine.needed(it, false) / 1e9 } }
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("🧠 Memory", style = MaterialTheme.typography.titleSmall)
+            Text("Android closes apps that hold too much memory, even mid-meeting. The on-device model is the big one.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val used = (mem.total - mem.available).toFloat() / mem.total.coerceAtLeast(1)
+            LinearProgressIndicator(progress = { used }, modifier = Modifier.fillMaxWidth(),
+                color = if (mem.low || used > 0.85f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            Text("Phone: %.1f GB free of %.1f GB%s".format(mem.available / 1e9, mem.total / 1e9, if (mem.low) " · ⚠️ low" else ""),
+                style = MaterialTheme.typography.bodySmall)
+            Text("This app: ${if (appMb > 0) "%,d MB".format(appMb) else "measuring…"}", style = MaterialTheme.typography.bodySmall)
+            Text("Gemma 4: ${loaded?.let { "$it · $status" } ?: status}", style = MaterialTheme.typography.bodySmall)
+            if (needGb != null && loaded == null) {
+                val fits = mem.available / 1e9 >= needGb && !mem.low
+                Text(if (fits) "✅ Enough free memory to load ${preferred?.name} (needs at least %.1f GB free)".format(needGb)
+                    else "⚠️ Not enough free memory to load ${preferred?.name} right now (needs at least %.1f GB free)".format(needGb),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (fits) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+            }
+            fallback?.let { Text("Last low-memory switch to the cloud: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline) }
+            if (loaded != null) OutlinedButton(onClick = {
+                GemmaEngine.release()
+                Toast.makeText(context, "Freeing Gemma 4…", Toast.LENGTH_SHORT).show()
+            }) { Text("Unload Gemma 4 now") }
+            if (have.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Lighter model when off screen", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text(if (have.any { it.id == GemmaModels.LIGHT_ID }) "Scheduled tasks, workflows and meetings use Gemma 4 E2B (about half the memory)."
+                            else "Download Gemma 4 E2B below to use this.", style = MaterialTheme.typography.labelSmall)
+                    }
+                    Switch(lightBg, { lightBg = it; GemmaModels.setLightInBackground(context, it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use the cloud when memory is low", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text("If Gemma 4 won't fit, the job's cloud model answers (needs its API key). Off keeps everything on the phone.",
+                            style = MaterialTheme.typography.labelSmall)
+                    }
+                    Switch(cloudLow, { cloudLow = it; GemmaModels.setCloudWhenLowMemory(context, it) })
+                }
+            }
+        }
+    }
+}

@@ -163,6 +163,45 @@ object MeetingProcessor {
     }
 }
 
+/** One action from a meeting's notes. */
+data class MeetingAction(val task: String, val owner: String, val due: String)
+
+/** Reads the "## Action items" section of enhanced notes ("- [ ] task — owner — due date"). */
+object MeetingActions {
+    fun parse(notes: String): List<MeetingAction> =
+        notes.substringAfter("## Action items", "").lineSequence()
+            .map { it.trim() }.filter { it.startsWith("- [ ]") || it.startsWith("- ") }
+            .mapNotNull { line ->
+                val parts = line.removePrefix("- [ ]").removePrefix("- ").split("—", " - ").map { it.trim() }
+                val task = parts.getOrNull(0).orEmpty()
+                if (task.length > 3) MeetingAction(task, parts.getOrNull(1).orEmpty(), parts.getOrNull(2).orEmpty()) else null
+            }
+            .distinctBy { it.task.lowercase() }
+            .toList()
+
+    /** The due date as a day, if it's written as a date (2026-12-20, 20/12/2026, 20 Dec, 20 December 2026). Otherwise null. */
+    fun dueDate(due: String): java.time.LocalDate? {
+        val text = due.trim().removePrefix("by ").removePrefix("By ").trim()
+        if (text.isBlank()) return null
+        val today = java.time.LocalDate.now()
+        val full = listOf("yyyy-MM-dd", "d/M/yyyy", "d/M/yy", "d MMM yyyy", "d MMMM yyyy", "EEE d MMM yyyy", "EEEE d MMMM yyyy")
+        for (p in full) runCatching {
+            return java.time.LocalDate.parse(text, java.time.format.DateTimeFormatter.ofPattern(p, java.util.Locale.UK))
+        }
+        for (p in listOf("d MMM", "d MMMM", "d/M")) runCatching {
+            val md = java.time.MonthDay.parse(text, java.time.format.DateTimeFormatter.ofPattern(p, java.util.Locale.UK))
+            val d = md.atYear(today.year)
+            return if (d.isBefore(today)) d.plusYears(1) else d
+        }
+        // A weekday name means the next one.
+        java.time.DayOfWeek.values().firstOrNull { text.equals(it.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.UK), true) }?.let { dow ->
+            return today.with(java.time.temporal.TemporalAdjusters.next(dow))
+        }
+        if (text.equals("tomorrow", true)) return today.plusDays(1)
+        return null
+    }
+}
+
 /** Note templates, like Granola's: the sections the enhanced notes are organised into. */
 val noteTemplates = linkedMapOf(
     "General" to "Summary (3–5 bullets); Discussion by topic; Decisions; Open questions",
@@ -219,17 +258,12 @@ object MeetingNotes {
         // Action items become project tasks.
         val existing = app.db.tasks().forProject(projectId).map { it.title.lowercase() }.toMutableSet()
         var created = 0
-        notes.substringAfter("## Action items", "").lineSequence()
-            .map { it.trim() }.filter { it.startsWith("- [ ]") || it.startsWith("- ") }
-            .forEach { line ->
-                val parts = line.removePrefix("- [ ]").removePrefix("- ").split("—", " - ").map { it.trim() }
-                val task = parts.getOrNull(0).orEmpty()
-                if (task.length > 3 && existing.add(task.lowercase())) {
-                    app.db.tasks().insert(TaskItem(projectId = projectId, title = task, owner = parts.getOrNull(1).orEmpty(),
-                        due = parts.getOrNull(2).orEmpty(), source = title))
-                    created++
-                }
+        MeetingActions.parse(notes).forEach { a ->
+            if (existing.add(a.task.lowercase())) {
+                app.db.tasks().insert(TaskItem(projectId = projectId, title = a.task, owner = a.owner, due = a.due, source = title))
+                created++
             }
+        }
         return notes to created
     }
 

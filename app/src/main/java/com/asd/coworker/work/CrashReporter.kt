@@ -116,6 +116,32 @@ object CrashReporter {
 
     fun clear(context: Context) { reports(context).forEach { it.delete() } }
 
+    private const val REPO = "alastairstewartduncan/A.S.D-Phone-Coworker"
+
+    /**
+     * Opens GitHub's "new issue" page with the report filled in. Nothing is filed until you press Submit there,
+     * so GitHub's own page is the approval step.
+     */
+    fun fileIssue(context: Context, file: File) {
+        val text = file.readText()
+        val lines = text.lines()
+        val what = lines.firstOrNull { it.startsWith("What happened: ") }?.removePrefix("What happened: ")
+            ?: lines.drop(5).firstOrNull { it.isNotBlank() }?.take(90) ?: "Crash"
+        val build = lines.firstOrNull { it.startsWith("App build: ") }?.removePrefix("App build: ")?.substringBefore(' ').orEmpty()
+        val title = "Crash: $what" + if (build.isNotBlank()) " (build $build)" else ""
+        // GitHub rejects very long URLs (about 8 KB once encoded), so long stack traces are trimmed.
+        val body = "Filed from the app's crash reports.\n\n```\n${text.take(2_500)}\n```" +
+            if (text.length > 2_500) "\n\n(Trimmed. Use Share in the app for the full report.)" else ""
+        val url = "https://github.com/$REPO/issues/new?title=${android.net.Uri.encode(title)}&body=${android.net.Uri.encode(body)}"
+        context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.getSharedPreferences("crashes", Context.MODE_PRIVATE).edit()
+            .putStringSet("issued", issued(context) + file.name).apply()
+    }
+
+    /** Reports already opened as a GitHub issue. */
+    fun issued(context: Context): Set<String> =
+        context.getSharedPreferences("crashes", Context.MODE_PRIVATE).getStringSet("issued", emptySet()).orEmpty().toSet()
+
     fun share(context: Context, file: File) {
         context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_SUBJECT, "A.S.D Coworker crash report")
