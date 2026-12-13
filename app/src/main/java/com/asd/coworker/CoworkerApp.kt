@@ -117,4 +117,5 @@ val Context.app: CoworkerApp get() = applicationContext as CoworkerApp
 data class Draft(val text: String, val attachments: List<String>)
 
 /** projectId to open; [voice] starts voice input; [record] opens the meeting recorder. */
-data class NavRequest(val projectId: Long, val voice: Boolean = false, val record: Boolean = false, val at: Long = System.currentTimeMillis())
+/** [start]: "photo" opens the camera, "type" opens the keyboard, when the chat opens (used by the home-screen widget). */
+data class NavRequest(val projectId: Long, val voice: Boolean = false, val record: Boolean = false, val start: String = "", val at: Long = System.currentTimeMillis())

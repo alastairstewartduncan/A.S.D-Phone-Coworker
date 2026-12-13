@@ -118,6 +118,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -200,6 +201,7 @@ fun ProjectScreen(
     onMonitor: () -> Unit = {},
     onCaptions: () -> Unit = {},
     startVoice: Boolean = false,
+    startAction: String = "",
 ) {
     val app = LocalContext.current.app
     val vm: ChatViewModel = viewModel(key = "chat_$projectId") { ChatViewModel(app, projectId) }
@@ -311,7 +313,7 @@ fun ProjectScreen(
                 }
             }
             when {
-                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, onMonitor, onCaptions, startVoice, modifier = Modifier.weight(1f))
+                tab == 0 || isChat -> ChatPane(vm, messages, busy, error, pending, onRecord, onMonitor, onCaptions, startVoice, startAction, modifier = Modifier.weight(1f))
                 tab == 1 -> TasksPane(vm, tasks, Modifier.weight(1f))
                 else -> FilesPane(vm, Modifier.weight(1f))
             }
@@ -374,9 +376,12 @@ private fun ChatPane(
     onMonitor: () -> Unit,
     onCaptions: () -> Unit,
     startVoice: Boolean,
+    startAction: String,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
+    val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     var input by rememberSaveable { mutableStateOf(vm.initialDraft) }
     val pushed by vm.draftPush.collectAsState()
     LaunchedEffect(pushed) {
@@ -462,6 +467,19 @@ private fun ChatPane(
     }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(6)) { uris ->
         if (uris.isNotEmpty()) vm.addFromGallery(uris)
+    }
+    // The home-screen widget opens a new chat straight into the camera or the keyboard.
+    var actionDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(startAction) {
+        if (actionDone || startAction.isBlank()) return@LaunchedEffect
+        actionDone = true
+        when (startAction) {
+            "photo" -> withCamera(false)
+            "type" -> {
+                kotlinx.coroutines.delay(300) // let the screen lay out first
+                runCatching { inputFocus.requestFocus(); keyboard?.show() }
+            }
+        }
     }
 
     Column(modifier) {
@@ -633,7 +651,7 @@ private fun ChatPane(
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(inputFocus),
                 placeholder = { Text(if (pending.isEmpty()) "Message" else "Ask about the photo…") },
                 maxLines = 6,
             )

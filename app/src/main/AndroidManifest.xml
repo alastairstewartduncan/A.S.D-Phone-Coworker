@@ -205,6 +205,18 @@
         </provider>
 
         <receiver
+            android:name=".widget.QuickActionsWidgetReceiver"
+            android:exported="true"
+            android:label="A.S.D Quick actions">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_actions_widget_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.WorkflowWidgetReceiver"
             android:exported="true"
             android:label="A.S.D Workflows">
