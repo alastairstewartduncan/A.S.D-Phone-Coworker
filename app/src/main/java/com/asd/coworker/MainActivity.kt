@@ -117,6 +117,17 @@ class MainActivity : FragmentActivity() {
             intent.getBooleanExtra(EXTRA_VOICE_CHAT, false) -> lifecycleScope.launch {
                 app.navRequests.value = NavRequest(app.newChat(), voice = true)
             }
+            intent.getStringExtra(EXTRA_WIDGET) != null -> {
+                val action = intent.getStringExtra(EXTRA_WIDGET).orEmpty()
+                lifecycleScope.launch {
+                    val id = app.newChat()
+                    if (action == "meeting") {
+                        val name = "Meeting " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.UK).format(java.util.Date())
+                        app.db.projects().get(id)?.let { app.db.projects().update(it.copy(name = name)) }
+                        app.navRequests.value = NavRequest(id, record = true)
+                    } else app.navRequests.value = NavRequest(id, start = action)
+                }
+            }
             intent.getLongExtra(EXTRA_OPEN_MEETING, -1L) > 0 -> {
                 app.navRequests.value = NavRequest(intent.getLongExtra(EXTRA_OPEN_MEETING, -1L), record = true)
             }
@@ -125,12 +136,15 @@ class MainActivity : FragmentActivity() {
             }
         }
         intent.removeExtra(EXTRA_VOICE_CHAT)
+        intent.removeExtra(EXTRA_WIDGET)
         intent.removeExtra(EXTRA_OPEN_PROJECT)
         intent.removeExtra(EXTRA_OPEN_MEETING)
     }
 
     companion object {
         const val EXTRA_VOICE_CHAT = "voice_chat"
+        /** From the quick-actions widget: "photo", "type" or "meeting". */
+        const val EXTRA_WIDGET = "widget_action"
         const val EXTRA_OPEN_PROJECT = "open_project"
         const val EXTRA_OPEN_MEETING = "open_meeting"
     }
@@ -164,7 +178,7 @@ private fun AppNav() {
     val request by app.navRequests.collectAsState()
     LaunchedEffect(request) {
         request?.let { r ->
-            nav.navigate("project/${r.projectId}?voice=${r.voice}") { launchSingleTop = true }
+            nav.navigate("project/${r.projectId}?voice=${r.voice}&start=${r.start}") { launchSingleTop = true }
             if (r.record) nav.navigate("meeting/${r.projectId}")
             app.navRequests.value = null
         }
@@ -236,10 +250,11 @@ private fun AppNav() {
             WorkflowEditScreen(workflowId = entry.arguments?.getLong("id") ?: 0L, onBack = { nav.popBackStack() })
         }
         composable(
-            "project/{id}?voice={voice}",
+            "project/{id}?voice={voice}&start={start}",
             arguments = listOf(
                 navArgument("id") { type = NavType.LongType },
                 navArgument("voice") { type = NavType.BoolType; defaultValue = false },
+                navArgument("start") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             val id = entry.arguments?.getLong("id") ?: 0L
@@ -250,6 +265,7 @@ private fun AppNav() {
                 onMonitor = { nav.navigate("monitor/$id") },
                 onCaptions = { nav.navigate("captions/$id") },
                 startVoice = entry.arguments?.getBoolean("voice") ?: false,
+                startAction = entry.arguments?.getString("start").orEmpty(),
             )
         }
         composable("captions/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { entry ->
