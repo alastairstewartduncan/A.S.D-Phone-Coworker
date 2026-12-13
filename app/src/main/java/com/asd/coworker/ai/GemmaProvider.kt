@@ -1,5 +1,6 @@
 package com.asd.coworker.ai
 
+import android.app.ActivityManager
 import android.app.DownloadManager
 import android.content.Context
 import android.net.Uri
@@ -117,60 +118,107 @@ object GemmaModels {
     }
 }
 
-/** Keeps one Gemma engine loaded (GPU, falling back to CPU) and frees it after a few idle minutes. */
+/**
+ * Keeps one Gemma engine loaded and frees it as soon as it's not needed, because a loaded model is the biggest
+ * thing in the app's memory (several GB). Android closes even a foreground service that holds that much.
+ * - The context window (whose cache grows with it) is sized to the phone's RAM: 16K only on 16 GB phones.
+ * - The photo (vision) encoder is only loaded when a request has a photo.
+ * - Freed after a few idle minutes while the app is open, 30 seconds when it isn't, and at once when Android asks for memory.
+ */
 object GemmaEngine {
     lateinit var appContext: Context
     private val mutex = Mutex()
     private var engine: Engine? = null
     private var loadedPath: String? = null
+    private var loadedVision = false
     private var backendName = ""
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var idleJob: Job? = null
 
-    val status: String get() = if (engine != null) "Loaded (${backendName})" else "Not loaded"
+    /** Context window of the loaded engine, in tokens. */
+    @Volatile var maxTokens = 0
+        private set
 
-    private fun load(path: String): Engine {
-        engine?.let { if (loadedPath == path) return it }
-        runCatching { engine?.close() }
-        engine = null
+    val status: String get() = if (engine != null) "Loaded (${backendName}, ${maxTokens / 1024}K${if (loadedVision) ", photos" else ""})" else "Not loaded"
+
+    /** Bigger context windows only where there's RAM to spare (a Pixel 9 has 12 GB and gets 8K on the GPU). */
+    private fun tokensFor(gpu: Boolean): Int {
+        val info = ActivityManager.MemoryInfo()
+        appContext.getSystemService(ActivityManager::class.java).getMemoryInfo(info)
+        val big = info.totalMem >= 15L * 1024 * 1024 * 1024
+        return when {
+            gpu && big -> 16_384
+            gpu || big -> 8_192
+            else -> 4_096
+        }
+    }
+
+    private fun load(path: String, vision: Boolean): Engine {
+        engine?.let { if (loadedPath == path && (loadedVision || !vision)) return it }
+        closeEngine()
         val cache = appContext.cacheDir.path
-        val attempts = listOf<Pair<String, () -> EngineConfig>>(
-            "GPU" to { EngineConfig(modelPath = path, backend = Backend.GPU(), visionBackend = Backend.GPU(), maxNumTokens = 16_384, cacheDir = cache) },
-            "CPU" to { EngineConfig(modelPath = path, backend = Backend.CPU(), visionBackend = Backend.CPU(), maxNumTokens = 8_192, cacheDir = cache) },
-        )
+        fun config(gpu: Boolean, tokens: Int): EngineConfig {
+            fun backend(): Backend = if (gpu) Backend.GPU() else Backend.CPU()
+            return if (vision) EngineConfig(modelPath = path, backend = backend(), visionBackend = backend(), maxNumTokens = tokens, cacheDir = cache)
+            else EngineConfig(modelPath = path, backend = backend(), maxNumTokens = tokens, cacheDir = cache)
+        }
+        val attempts = listOf(Triple("GPU", true, tokensFor(true)), Triple("CPU", false, tokensFor(false)))
         var last: Throwable? = null
-        for ((name, config) in attempts) {
+        for ((name, gpu, tokens) in attempts) {
+            var e: Engine? = null
             try {
-                val e = Engine(config())
+                e = Engine(config(gpu, tokens))
                 e.initialize()
-                engine = e; loadedPath = path; backendName = name
+                engine = e; loadedPath = path; loadedVision = vision; backendName = name; maxTokens = tokens
+                breadcrumb("${File(path).name} · $name · ${tokens / 1024}K tokens${if (vision) " · photos" else ""}")
                 return e
             } catch (t: Throwable) {
+                // A half-started GPU engine can still hold GPU memory: close it before trying the CPU.
+                runCatching { e?.close() }
                 last = t
             }
         }
         throw IOException("Gemma 4 couldn't start on this phone: ${last?.message}")
     }
 
-    suspend fun <T> use(modelId: String, block: (Engine) -> T): T = mutex.withLock {
+    /** Runs [block] with a loaded engine and its context window in tokens. */
+    suspend fun <T> use(modelId: String, vision: Boolean = false, block: (Engine, Int) -> T): T = mutex.withLock {
         val file = GemmaModels.file(appContext, modelId) ?: GemmaModels.preferred(appContext)?.let { GemmaModels.file(appContext, it.id) }
             ?: throw IOException("Gemma 4 isn't downloaded yet. Open Settings → On-device (Gemma 4) to download it.")
         idleJob?.cancel()
         try {
-            withContext(Dispatchers.Default) { block(load(file.path)) }
+            withContext(Dispatchers.Default) {
+                val e = load(file.path, vision)
+                block(e, maxTokens)
+            }
         } finally {
-            idleJob = scope.launch { delay(5 * 60_000L); release() }
+            val open = (appContext as? com.asd.coworker.CoworkerApp)?.inForeground == true
+            idleJob = scope.launch { delay(if (open) 3 * 60_000L else 30_000L); release() }
         }
     }
 
+    /** Frees the model once any request in progress has finished. Safe to call at any time. */
     fun release() {
-        scope.launch {
-            mutex.withLock {
-                runCatching { engine?.close() }
-                engine = null; loadedPath = null
-            }
+        idleJob?.cancel()
+        scope.launch { mutex.withLock { closeEngine() } }
+    }
+
+    private fun closeEngine() {
+        runCatching { engine?.close() }
+        engine = null; loadedPath = null; loadedVision = false; maxTokens = 0
+        breadcrumb(null)
+    }
+
+    /** Remembers what's loaded so a report of the app being closed for memory can say so (read on the next launch). */
+    private fun breadcrumb(text: String?) {
+        runCatching {
+            appContext.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE).edit().apply {
+                if (text == null) remove("loaded") else putString("loaded", text)
+            }.apply()
         }
     }
+
+    const val STATE_PREFS = "gemma_state"
 }
 
 /**
@@ -181,13 +229,6 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
 
     override suspend fun complete(request: LlmRequest): LlmResponse {
         val tools = pickTools(request)
-        val system = buildString {
-            append(request.system.take(8_000))
-            appendLine()
-            appendLine("You are running on the phone itself (Gemma 4, offline and private).")
-            if (tools.isNotEmpty()) append(toolGuide(tools))
-        }
-        val transcript = transcript(request, imagesSent = true)
         val imageFiles = request.messages.lastOrNull { it.images.isNotEmpty() }?.images.orEmpty().take(1).mapNotNull { img ->
             runCatching {
                 File(GemmaEngine.appContext.cacheDir, "gemma-img-${UUID.randomUUID()}.jpg").apply {
@@ -195,8 +236,19 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
                 }
             }.getOrNull()
         }
+        var estIn = 0
         val text = try {
-            GemmaEngine.use(request.model) { engine ->
+            GemmaEngine.use(request.model, vision = imageFiles.isNotEmpty()) { engine, maxTokens ->
+                // Fit the prompt to the engine's window (about 3 characters a token), leaving room for the reply.
+                val system = buildString {
+                    append(request.system.take(maxTokens))
+                    appendLine()
+                    appendLine("You are running on the phone itself (Gemma 4, offline and private).")
+                    if (tools.isNotEmpty()) append(toolGuide(tools))
+                }
+                val budget = ((maxTokens - REPLY_TOKENS - imageFiles.size * 260) * 3 - system.length).coerceAtLeast(3_000)
+                val transcript = transcript(request, imagesSent = true, budget = budget)
+                estIn = (system.length + transcript.length) / 4 + imageFiles.size * 260
                 engine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(system),
@@ -215,7 +267,6 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
         } finally {
             imageFiles.forEach { it.delete() }
         }
-        val estIn = (system.length + transcript.length) / 4 + imageFiles.size * 260
         return parseToolCall(text).copy(inputTokens = estIn, outputTokens = text.length / 4)
     }
 
@@ -259,7 +310,7 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
         return scored.filter { it.second > 0 }.sortedByDescending { it.second }.take(MAX_TOOLS).map { it.first }
     }
 
-    private fun transcript(request: LlmRequest, imagesSent: Boolean): String {
+    private fun transcript(request: LlmRequest, imagesSent: Boolean, budget: Int): String {
         val turns = request.messages.mapNotNull { m ->
             when (m.role) {
                 Role.USER -> {
@@ -277,7 +328,6 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
                 Role.TOOL -> "Tool result (${m.toolName}): ${m.text.take(4_000)}"
             }
         }
-        val budget = 30_000
         val kept = ArrayDeque<String>()
         var used = 0
         for (turn in turns.asReversed()) {
@@ -292,6 +342,7 @@ class GemmaProvider(private val strict: Boolean = false) : LlmProvider {
 
     companion object {
         private const val MAX_TOOLS = 18
+        private const val REPLY_TOKENS = 1_200
         private val ESSENTIAL = setOf("read_file", "write_file", "list_files", "add_task", "get_datetime", "search_project", "set_alarm", "create_event")
         private val STOP = setOf("the", "and", "can", "you", "tell", "please", "for", "with", "this", "that", "what", "how", "from", "into",
             "want", "need", "help", "make", "use", "get", "about", "my", "are", "will", "would")
