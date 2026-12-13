@@ -154,6 +154,8 @@ class AnthropicProvider(private val settings: ProviderSettings) : LlmProvider {
 
 /** OpenAI Chat Completions format: OpenAI, Gemini (OpenAI endpoint), OpenRouter, Ollama, LM Studio… */
 class OpenAiCompatProvider(private val settings: ProviderSettings) : LlmProvider {
+    private val isGemini get() = settings.baseUrl.contains("generativelanguage.googleapis.com")
+
 
     private fun headers(): Map<String, String> =
         if (settings.apiKey.isBlank()) emptyMap() else mapOf("Authorization" to "Bearer ${settings.apiKey}")
@@ -190,13 +192,22 @@ class OpenAiCompatProvider(private val settings: ProviderSettings) : LlmProvider
                                 if (m.text.isNotEmpty() || m.toolCalls.isEmpty()) put("content", m.text)
                                 else put("content", JsonNull)
                                 if (m.toolCalls.isNotEmpty()) putJsonArray("tool_calls") {
-                                    m.toolCalls.forEach { call ->
+                                    val signed = m.toolCalls.any { it.extra != null }
+                                    m.toolCalls.forEachIndexed { index, call ->
                                         addJsonObject {
                                             put("id", call.id)
                                             put("type", "function")
                                             putJsonObject("function") {
                                                 put("name", call.name)
                                                 put("arguments", call.argumentsJson)
+                                            }
+                                            // Gemini 3 rejects a turn's first tool call without the thought signature it was given
+                                            // (parallel calls after the first carry none). A turn it didn't make (another
+                                            // model's, or from before this fix) gets Google's documented placeholder.
+                                            val extra = call.extra?.let { runCatching { Http.json.parseToJsonElement(it) as JsonObject }.getOrNull() }
+                                            if (extra != null) put("extra_content", extra)
+                                            else if (isGemini && !signed && index == 0) putJsonObject("extra_content") {
+                                                putJsonObject("google") { put("thought_signature", "skip_thought_signature_validator") }
                                             }
                                         }
                                     }
@@ -236,6 +247,7 @@ class OpenAiCompatProvider(private val settings: ProviderSettings) : LlmProvider
                 id = call.str("id")?.takeIf { it.isNotBlank() } ?: "call_${i}_${UUID.randomUUID().toString().take(8)}",
                 name = fn.str("name").orEmpty(),
                 argumentsJson = args,
+                extra = (call["extra_content"] as? JsonObject)?.toString(),
             )
         } ?: emptyList()
         val usage = res["usage"] as? JsonObject

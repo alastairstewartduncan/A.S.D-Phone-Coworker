@@ -10,7 +10,13 @@ import kotlinx.serialization.json.JsonObject
 enum class Role { USER, ASSISTANT, TOOL }
 
 @Serializable
-data class ToolCall(val id: String, val name: String, val argumentsJson: String)
+data class ToolCall(
+    val id: String,
+    val name: String,
+    val argumentsJson: String,
+    /** Provider data that must be sent back with the call: Gemini 3's thought signature ("extra_content" JSON). */
+    val extra: String? = null,
+)
 
 /** Provider-neutral message. Each provider adapter converts to its own wire format. */
 data class ChatMsg(
